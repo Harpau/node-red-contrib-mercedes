@@ -199,6 +199,6 @@ anhand des Schemas und der Logik von mbapi2020 nachgebildet.
 
 ## Lizenz und Herkunft
 
-MIT. Protokollablauf und Protobuf-Schema stammen aus
+MIT, siehe [LICENSE](LICENSE). Protokollablauf und Protobuf-Schema stammen aus
 [mbapi2020](https://github.com/ReneNulschDE/mbapi2020) (MIT, © Rene Nulsch); der
 Lizenztext steht in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
