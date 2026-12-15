@@ -1,0 +1,290 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const { Auth, createPkce } = require('../lib/auth');
+const { AppProfile } = require('../lib/app-profile');
+const { AuthError, TwoFactorError, LegalTermsError, TemporaryError, RateLimitedError } = require('../lib/errors');
+const { createLoginServer, createMemoryStore, createToken, RESUME_PATH, TOKEN_RESPONSE } = require('./helpers');
+
+function createAuth(fetchImpl, options = {}) {
+  const profile = new AppProfile('Europe', { fetchImpl });
+  return new Auth({ profile, fetchImpl, retryDelayMs: 1, ...options });
+}
+
+const find = (fetchImpl, method, pathname) =>
+  fetchImpl.calls.filter((call) => call.method === method && call.url.pathname === pathname);
+
+test('createPkce liefert eine zum Verifier passende Challenge', () => {
+  const { verifier, challenge } = createPkce();
+  assert.match(verifier, /^[A-Za-z0-9_-]{43}$/);
+  assert.equal(challenge, crypto.createHash('sha256').update(verifier).digest('base64url'));
+});
+
+test('login durchläuft alle Schritte und speichert das Token', async () => {
+  const fetchImpl = createLoginServer();
+  const tokenStore = createMemoryStore();
+  const auth = createAuth(fetchImpl, { tokenStore });
+
+  const token = await auth.login('user@example.com', 'geheim');
+
+  assert.equal(token.access_token, 'access-new');
+  assert.ok(token.expires_at > Date.now() / 1000 + 7000);
+  assert.equal(tokenStore.data.token.refresh_token, 'refresh-new');
+  assert.equal(tokenStore.data.region, 'Europe');
+  assert.match(tokenStore.data.deviceGuid, /^[0-9a-f-]{36}$/);
+
+  // PKCE: Die Challenge aus Schritt 1 gehört zum Verifier aus dem Token-Tausch.
+  const [authorize] = find(fetchImpl, 'GET', '/as/authorization.oauth2');
+  const [exchange] = find(fetchImpl, 'POST', '/as/token.oauth2');
+  const form = new URLSearchParams(exchange.body);
+  assert.equal(
+    authorize.url.searchParams.get('code_challenge'),
+    crypto.createHash('sha256').update(form.get('code_verifier')).digest('base64url'),
+  );
+  assert.equal(authorize.url.searchParams.get('redirect_uri'), 'rismycar://login-callback');
+  assert.equal(form.get('code'), 'CODE123');
+  assert.equal(form.get('grant_type'), 'authorization_code');
+  assert.equal(exchange.headers['x-applicationname'], 'mycar-store-ece');
+
+  // Geräte-Cookie von Anfang an, Sitzungs-Cookie ab der ersten Antwort.
+  assert.equal(authorize.headers.cookie, `CIAM.DEVICE=${tokenStore.data.deviceGuid}`);
+  const [passwordStep] = find(fetchImpl, 'POST', '/ciam/auth/login/pass');
+  assert.match(passwordStep.headers.cookie, /PF=session-cookie/);
+  const passwordBody = JSON.parse(passwordStep.body);
+  assert.equal(passwordBody.username, 'user@example.com');
+  assert.equal(passwordBody.password, 'geheim');
+  assert.equal(passwordBody.rememberMe, false);
+  assert.ok(passwordBody.rid.length >= 32);
+
+  const [resume] = find(fetchImpl, 'POST', RESUME_PATH);
+  assert.equal(resume.body, 'token=pre-login-token');
+  assert.equal(resume.headers['content-type'], 'application/x-www-form-urlencoded');
+});
+
+test('login verwendet die gespeicherte Geräte-ID weiter', async () => {
+  const fetchImpl = createLoginServer();
+  const tokenStore = createMemoryStore({ deviceGuid: 'known-device-guid', token: null });
+  const auth = createAuth(fetchImpl, { tokenStore });
+
+  await auth.login('user@example.com', 'geheim');
+
+  assert.equal(find(fetchImpl, 'GET', '/as/authorization.oauth2')[0].headers.cookie, 'CIAM.DEVICE=known-device-guid');
+  assert.equal(tokenStore.data.deviceGuid, 'known-device-guid');
+});
+
+test('login meldet Zwei-Faktor-Konten verständlich', async () => {
+  const fetchImpl = createLoginServer({
+    'POST /ciam/auth/login/pass': () => ({ status: 200, body: { result: 'GOTO_LOGIN_OTP' } }),
+  });
+  await assert.rejects(createAuth(fetchImpl).login('user@example.com', 'geheim'), TwoFactorError);
+  assert.equal(find(fetchImpl, 'POST', '/as/token.oauth2').length, 0);
+});
+
+test('login bestätigt Nutzungsbedingungen nur auf ausdrücklichen Wunsch', async () => {
+  const overrides = {
+    'POST /ciam/auth/login/pass': () => ({
+      status: 200,
+      body: { result: 'GOTO_LOGIN_LEGAL_TEXTS', homeCountry: 'DE', consentCountry: 'DE' },
+    }),
+    'POST /ciam/auth/toas/saveLoginConsent': () => ({
+      status: 200,
+      body: { result: 'RESUME2OIDCP', token: 'pre-login-token' },
+    }),
+  };
+
+  const refusing = createLoginServer(overrides);
+  await assert.rejects(createAuth(refusing).login('user@example.com', 'geheim'), LegalTermsError);
+  assert.equal(find(refusing, 'POST', '/ciam/auth/toas/saveLoginConsent').length, 0);
+
+  const accepting = createLoginServer(overrides);
+  const token = await createAuth(accepting, { acceptLegalTerms: true }).login('user@example.com', 'geheim');
+  assert.equal(token.access_token, 'access-new');
+  assert.deepEqual(JSON.parse(find(accepting, 'POST', '/ciam/auth/toas/saveLoginConsent')[0].body), {
+    texts: {},
+    homeCountry: 'DE',
+    consentCountry: 'DE',
+  });
+});
+
+test('login lehnt das Passkey-Angebot ab und fährt fort', async () => {
+  const fetchImpl = createLoginServer({
+    'POST /ciam/auth/login/pass': () => ({ status: 200, body: { passkeyDemoEnabled: true } }),
+    'POST /ciam/auth/disablePasskeyDemo': () => ({
+      status: 200,
+      body: { result: 'RESUME2OIDCP', token: 'pre-login-token' },
+    }),
+  });
+
+  await createAuth(fetchImpl).login('user@example.com', 'geheim');
+
+  const body = JSON.parse(find(fetchImpl, 'POST', '/ciam/auth/disablePasskeyDemo')[0].body);
+  assert.equal(body.disablePasskeyDemo, true);
+  assert.equal(body.password, 'geheim');
+});
+
+test('login meldet ein falsches Passwort als AuthError ohne Passwort im Text', async () => {
+  const fetchImpl = createLoginServer({
+    'POST /ciam/auth/login/pass': () => ({ status: 401, body: { error: 'invalid_credentials' } }),
+  });
+  await assert.rejects(createAuth(fetchImpl).login('user@example.com', 'geheim'), (error) => {
+    assert.ok(error instanceof AuthError);
+    assert.match(error.message, /HTTP 401/);
+    assert.doesNotMatch(error.message, /geheim/);
+    return true;
+  });
+});
+
+test('login wiederholt einen Schritt bei Gateway-Fehlern', async () => {
+  let attempts = 0;
+  const fetchImpl = createLoginServer({
+    'POST /ciam/auth/login/user': () => {
+      attempts += 1;
+      return attempts < 3 ? { status: 503 } : { status: 200, body: {} };
+    },
+  });
+  await createAuth(fetchImpl).login('user@example.com', 'geheim');
+  assert.equal(attempts, 3);
+});
+
+test('login meldet eine Drosselung als RateLimitedError', async () => {
+  const fetchImpl = createLoginServer({
+    'POST /ciam/auth/login/user': () => ({ status: 429, headers: { 'retry-after': '120' } }),
+  });
+  await assert.rejects(createAuth(fetchImpl).login('user@example.com', 'geheim'), (error) => {
+    assert.ok(error instanceof RateLimitedError);
+    assert.equal(error.retryAfterSeconds, 120);
+    return true;
+  });
+});
+
+test('getAccessToken liefert ein gültiges Token ohne Netzwerkzugriff', async () => {
+  const fetchImpl = createLoginServer();
+  const auth = createAuth(fetchImpl, { tokenStore: createMemoryStore({ deviceGuid: 'd', token: createToken() }) });
+
+  assert.equal(await auth.getAccessToken(), 'access-1');
+  assert.equal(fetchImpl.calls.length, 0);
+});
+
+test('getAccessToken erneuert ein abgelaufenes Token genau einmal', async () => {
+  const fetchImpl = createLoginServer({
+    'POST /as/token.oauth2': () => ({ status: 200, body: { access_token: 'access-2', expires_in: 7200 } }),
+  });
+  const tokenStore = createMemoryStore({ deviceGuid: 'device-1', token: createToken({ expires_at: 0 }) });
+  const auth = createAuth(fetchImpl, { tokenStore });
+
+  const tokens = await Promise.all([auth.getAccessToken(), auth.getAccessToken(), auth.getAccessToken()]);
+
+  assert.deepEqual(tokens, ['access-2', 'access-2', 'access-2']);
+  const refreshCalls = find(fetchImpl, 'POST', '/as/token.oauth2');
+  assert.equal(refreshCalls.length, 1);
+  const form = new URLSearchParams(refreshCalls[0].body);
+  assert.equal(form.get('grant_type'), 'refresh_token');
+  assert.equal(form.get('refresh_token'), 'refresh-1');
+  assert.equal(refreshCalls[0].headers['x-device-id'], 'device-1');
+  // Liefert der Server kein neues Refresh-Token, bleibt das alte erhalten.
+  assert.equal(tokenStore.data.token.refresh_token, 'refresh-1');
+  assert.equal(tokenStore.data.token.access_token, 'access-2');
+  // Vor der Erneuerung wird wie in der App die Konfiguration abgefragt.
+  assert.ok(find(fetchImpl, 'GET', '/v1/config').length >= 1);
+});
+
+test('ein abgelehntes Refresh-Token führt ohne Zugangsdaten zu AuthError und wird nicht erneut gesendet', async () => {
+  const fetchImpl = createLoginServer({
+    'POST /as/token.oauth2': () => ({ status: 400, body: { error: 'invalid_grant' } }),
+  });
+  const auth = createAuth(fetchImpl, {
+    tokenStore: createMemoryStore({ deviceGuid: 'd', token: createToken({ expires_at: 0 }) }),
+  });
+
+  await assert.rejects(auth.getAccessToken(), (error) => {
+    assert.ok(error instanceof AuthError);
+    assert.match(error.message, /invalid_grant/);
+    return true;
+  });
+  await assert.rejects(auth.getAccessToken(), AuthError);
+  assert.equal(find(fetchImpl, 'POST', '/as/token.oauth2').length, 1);
+});
+
+test('ein abgelehntes Refresh-Token löst mit Zugangsdaten eine Neuanmeldung aus', async () => {
+  const fetchImpl = createLoginServer({
+    'POST /as/token.oauth2': (call) =>
+      new URLSearchParams(call.body).get('grant_type') === 'refresh_token'
+        ? { status: 400, body: { error: 'invalid_grant' } }
+        : { status: 200, body: TOKEN_RESPONSE },
+  });
+  let asked = 0;
+  const auth = createAuth(fetchImpl, {
+    tokenStore: createMemoryStore({ deviceGuid: 'd', token: createToken({ expires_at: 0 }) }),
+    credentials: async () => {
+      asked += 1;
+      return { email: 'user@example.com', password: 'geheim' };
+    },
+  });
+
+  assert.equal(await auth.getAccessToken(), 'access-new');
+  assert.equal(asked, 1);
+});
+
+test('abgelehnte Zugangsdaten werden nicht erneut gesendet', async () => {
+  let passwordOk = false;
+  const fetchImpl = createLoginServer({
+    'POST /ciam/auth/login/pass': () =>
+      passwordOk
+        ? { status: 200, body: { result: 'RESUME2OIDCP', token: 'pre-login-token' } }
+        : { status: 401, body: { error: 'invalid_credentials' } },
+  });
+  let asked = 0;
+  const auth = createAuth(fetchImpl, {
+    credentials: async () => {
+      asked += 1;
+      return { email: 'user@example.com', password: 'falsch' };
+    },
+  });
+
+  await assert.rejects(auth.getAccessToken(), /HTTP 401/);
+  // Weder der nächste Zugriff noch eine Neuanmeldung nach einer Sperre versuchen es erneut.
+  await assert.rejects(auth.getAccessToken(), /HTTP 401/);
+  await assert.rejects(auth.relogin(), /HTTP 401/);
+  assert.equal(asked, 1);
+  assert.equal(find(fetchImpl, 'POST', '/ciam/auth/login/pass').length, 1);
+
+  // Eine ausdrückliche Anmeldung hebt die Sperre wieder auf.
+  passwordOk = true;
+  await auth.login('user@example.com', 'richtig');
+  assert.equal(await auth.getAccessToken(), 'access-new');
+});
+
+test('nach einem vorübergehenden Fehler wartet die automatische Neuanmeldung fünf Minuten', async () => {
+  const fetchImpl = createLoginServer({ 'POST /ciam/auth/login/user': () => ({ status: 503 }) });
+  let asked = 0;
+  const auth = createAuth(fetchImpl, {
+    credentials: async () => {
+      asked += 1;
+      return { email: 'user@example.com', password: 'geheim' };
+    },
+  });
+
+  await assert.rejects(auth.getAccessToken(), TemporaryError);
+  await assert.rejects(auth.getAccessToken(), /frühestens in 5 Min/);
+  assert.equal(asked, 1);
+});
+
+test('ein Serverfehler bei der Erneuerung lässt das Token unangetastet', async () => {
+  const fetchImpl = createLoginServer({ 'POST /as/token.oauth2': () => ({ status: 503 }) });
+  const tokenStore = createMemoryStore({ deviceGuid: 'd', token: createToken({ expires_at: 0 }) });
+  const auth = createAuth(fetchImpl, { tokenStore });
+
+  await assert.rejects(auth.getAccessToken(), TemporaryError);
+  assert.equal(tokenStore.saves, 0);
+
+  // Der nächste Versuch geht wieder an den Server.
+  await assert.rejects(auth.getAccessToken(), TemporaryError);
+  assert.equal(find(fetchImpl, 'POST', '/as/token.oauth2').length, 2);
+});
+
+test('ohne Token und ohne Zugangsdaten verlangt getAccessToken eine Anmeldung', async () => {
+  const auth = createAuth(createLoginServer());
+  await assert.rejects(auth.getAccessToken(), /zuerst anmelden/);
+});

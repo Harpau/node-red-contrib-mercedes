@@ -1,0 +1,366 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { VehicleState, summarizeEv, canonicalKey } = require('../lib/vehicle-state');
+const { PushMessage, decodePushMessage, toPlainObject } = require('../lib/proto');
+
+const VIN = 'TESTVIN0000000001';
+const TZ = 'Europe/Berlin';
+// Dienstag, 15.12.2026, 22:00 Uhr in Berlin
+const NOW = new Date('2026-12-15T21:00:00Z');
+
+// Zeitstempel der Testattribute (1797350000,5 s nach 1970)
+const DATA_TIMESTAMP = '2026-12-15T15:53:20.500Z';
+
+const meta = (status) => ({
+  timestamp: { seconds: 1797350000, nanos: 500000000 },
+  ...(status ? { status } : {}),
+});
+
+/**
+ * Vollständiges Update im neuen Format, in der Form eines echten Mitschnitts
+ * (geparkt, kein Kabel). Standardwerte wie `false` oder der erste
+ * Enum-Wert fehlen, weil proto3 sie nicht überträgt.
+ */
+function idleStatusUpdate() {
+  return {
+    fin_or_vin: VIN,
+    full_update: true,
+    soc: { value: 78, metadata: meta(), unit: 'PERCENT', display_value: '78' },
+    max_soc: { metadata: meta('VALUE_NOT_AVAILABLE'), unit: 'PERCENT' },
+    rangeelectric: { value: 267, metadata: meta(), unit: 'KILOMETERS', display_value: '267' },
+    chargingstatus: { value: 'CHARGINGSTATUS_CHARGE_CABLE_UNPLUGGED', metadata: meta() },
+    chargingactive: { metadata: meta() },
+    charging_power: { metadata: meta('VALUE_INVALID') },
+    endofchargetime: { metadata: meta('VALUE_INVALID'), unit: 'T24H' },
+    endof_charge_time_weekday: { metadata: meta('VALUE_INVALID') },
+    selected_charge_program: { metadata: meta() },
+    charge_programs: {
+      value: [
+        { max_soc: 80 },
+        { charge_program: 'INSTANT_CHARGE_PROGRAM', max_soc: 100 },
+        { charge_program: 'HOME_CHARGE_PROGRAM', max_soc: 90 },
+        { charge_program: 'WORK_CHARGE_PROGRAM', max_soc: 70 },
+      ],
+      metadata: meta(),
+    },
+    ignitionstate: { metadata: meta() },
+    charge_coupler_a_c_status: { value: 'CHARGE_COUPLER_STATUS_NOT_PLUGGED_VEHICLE_SIDE', metadata: meta() },
+    charge_coupler_d_c_status: { value: 'CHARGE_COUPLER_STATUS_NOT_PLUGGED_VEHICLE_SIDE', metadata: meta() },
+    odo: { value: 12345, metadata: meta(), unit: 'KILOMETERS', display_value: '12345' },
+  };
+}
+
+/** Teilupdate: Kabel gesteckt, lädt mit 10,8 kW. */
+function chargingStatusUpdate(extra = {}) {
+  return {
+    fin_or_vin: VIN,
+    chargingactive: { value: true, metadata: meta() },
+    // CHARGINGSTATUS_CHARGING und PLUGGED_BOTH_SIDES sind die ersten Enum-Werte und fehlen deshalb.
+    chargingstatus: { metadata: meta() },
+    charge_coupler_a_c_status: { metadata: meta() },
+    charging_power: { value: 10.8, metadata: meta() },
+    ...extra,
+  };
+}
+
+function stateFrom(...updates) {
+  const state = new VehicleState(VIN);
+  for (const update of updates) state.applyStatus(update);
+  return state;
+}
+
+const summarize = (state) => summarizeEv(state, { now: NOW, timeZone: TZ });
+
+/** Schickt ein Update im alten Format durch die echte Kodierung, wie es vom Server käme. */
+function vepUpdate(update) {
+  const data = Buffer.from(
+    PushMessage.encode(PushMessage.fromObject({ vepUpdates: { sequence_number: 1, updates: { [VIN]: update } } })).finish(),
+  );
+  return toPlainObject(decodePushMessage(data).message).vepUpdates.updates[VIN];
+}
+
+test('canonicalKey wandelt die Namen des neuen Formats in die des alten', () => {
+  assert.equal(canonicalKey('soc'), 'soc');
+  assert.equal(canonicalKey('charging_power'), 'chargingPower');
+  assert.equal(canonicalKey('charge_coupler_a_c_status'), 'chargeCouplerACStatus');
+  assert.equal(canonicalKey('endof_charge_time_weekday'), 'endofChargeTimeWeekday');
+  assert.equal(canonicalKey('tire_press_meas_timestamp'), 'lastTirepressureTimestamp');
+});
+
+test('geparktes Fahrzeug ohne Kabel (neues Format)', () => {
+  const state = stateFrom(idleStatusUpdate());
+  const { lastUpdate, ...ev } = summarize(state);
+
+  assert.deepEqual(ev, {
+    vin: VIN,
+    soc: 78,
+    // Nicht direkt gemeldet, sondern aus dem gewählten Ladeprogramm (DEFAULT).
+    maxSoc: 80,
+    rangeKm: 267,
+    chargingActive: false,
+    chargingStatus: 'CHARGE_CABLE_UNPLUGGED',
+    chargingPowerKw: null,
+    endOfCharge: null,
+    minutesRemaining: null,
+    pluggedIn: false,
+    selectedChargeProgram: 'DEFAULT',
+    odometerKm: 12345,
+    ignition: 'LOCK',
+    dataTimestamp: DATA_TIMESTAMP,
+  });
+  assert.ok(Date.parse(lastUpdate) <= Date.now());
+  assert.equal(state.format, 'status');
+});
+
+test('ausgelassene Standardwerte werden nur bei gültigem Status ergänzt', () => {
+  const state = stateFrom(idleStatusUpdate());
+
+  assert.deepEqual(state.get('chargingactive'), {
+    value: false,
+    status: 'VALID',
+    timestamp: 1797350000500,
+    unit: null,
+    displayValue: null,
+  });
+  assert.equal(state.get('ignitionstate').value, 'IGNITIONSTATE_LOCK');
+  assert.equal(state.get('chargingPower').value, null);
+  assert.equal(state.get('chargingPower').status, 'INVALID');
+  assert.equal(state.get('maxSoc').status, 'NOT_AVAILABLE');
+  assert.equal(state.value('maxSoc'), null);
+  assert.equal(state.value('gibtEsNicht'), null);
+});
+
+test('Teilupdates ergänzen den Stand und melden nur echte Änderungen', () => {
+  const state = stateFrom(idleStatusUpdate());
+
+  const changed = state.applyStatus({
+    fin_or_vin: VIN,
+    soc: { value: 79, metadata: meta(), unit: 'PERCENT' },
+    rangeelectric: { value: 267, metadata: meta(), unit: 'KILOMETERS' },
+  });
+
+  assert.deepEqual(changed, ['soc']);
+  const ev = summarize(state);
+  assert.equal(ev.soc, 79);
+  assert.equal(ev.rangeKm, 267);
+  assert.equal(ev.maxSoc, 80);
+  assert.equal(ev.chargingStatus, 'CHARGE_CABLE_UNPLUGGED');
+});
+
+test('ein vollständiges Update ersetzt den bisherigen Stand', () => {
+  const state = stateFrom(idleStatusUpdate());
+
+  const changed = state.applyStatus({
+    fin_or_vin: VIN,
+    full_update: true,
+    soc: { value: 78, metadata: meta() },
+  });
+
+  assert.equal(state.attributes.size, 1);
+  assert.ok(changed.includes('rangeelectric'));
+  assert.ok(!changed.includes('soc'));
+  assert.equal(summarize(state).rangeKm, null);
+});
+
+test('Laden mit Uhrzeit und Wochentag als Ladeende', () => {
+  const state = stateFrom(
+    idleStatusUpdate(),
+    chargingStatusUpdate({
+      endofchargetime: { value: 390, metadata: meta(), unit: 'T24H' },
+      endof_charge_time_weekday: { value: 'WEEKDAY_WEDNESDAY', metadata: meta() },
+    }),
+  );
+  const ev = summarize(state);
+
+  assert.equal(ev.chargingActive, true);
+  assert.equal(ev.chargingStatus, 'CHARGING');
+  assert.equal(ev.chargingPowerKw, 10.8);
+  assert.equal(ev.pluggedIn, true);
+  // Mittwoch 06:30 Uhr in Berlin, also 8,5 Stunden nach Dienstag 22:00 Uhr
+  assert.equal(ev.endOfCharge, '2026-12-16T05:30:00.000Z');
+  assert.equal(ev.minutesRemaining, 510);
+});
+
+test('Ladeende am selben Wochentag und um Mitternacht', () => {
+  // Dienstag ist der zweite Enum-Wert, 22:45 Uhr liegt 45 Minuten nach der Bezugszeit.
+  const sameDay = stateFrom(
+    idleStatusUpdate(),
+    chargingStatusUpdate({
+      endofchargetime: { value: 1365, metadata: meta() },
+      endof_charge_time_weekday: { value: 'WEEKDAY_TUESDAY', metadata: meta() },
+    }),
+  );
+  assert.equal(summarize(sameDay).minutesRemaining, 45);
+
+  // 00:00 Uhr am Mittwoch: Der Wert 0 fehlt in der Nachricht, der Status ist gültig.
+  const midnight = stateFrom(
+    idleStatusUpdate(),
+    chargingStatusUpdate({
+      endofchargetime: { metadata: meta() },
+      endof_charge_time_weekday: { value: 'WEEKDAY_WEDNESDAY', metadata: meta() },
+    }),
+  );
+  assert.equal(summarize(midnight).endOfCharge, '2026-12-15T23:00:00.000Z');
+  assert.equal(summarize(midnight).minutesRemaining, 120);
+});
+
+test('ohne Wochentag gilt heute, bei vergangener Uhrzeit morgen', () => {
+  const weekday = { endof_charge_time_weekday: { value: 'WEEKDAY_NOT_SET', metadata: meta() } };
+  const today = stateFrom(
+    idleStatusUpdate(),
+    chargingStatusUpdate({ endofchargetime: { value: 1380, metadata: meta() }, ...weekday }),
+  );
+  assert.equal(summarize(today).minutesRemaining, 60);
+
+  const tomorrow = stateFrom(
+    idleStatusUpdate(),
+    chargingStatusUpdate({ endofchargetime: { value: 390, metadata: meta() } }),
+  );
+  assert.equal(summarize(tomorrow).endOfCharge, '2026-12-16T05:30:00.000Z');
+});
+
+test('ein vorhergesagter Zeitpunkt hat Vorrang vor der Uhrzeit', () => {
+  const state = stateFrom(
+    idleStatusUpdate(),
+    chargingStatusUpdate({
+      endofchargetime: { value: 390, metadata: meta() },
+      charging_prediction_max_soc: {
+        value: { predicted_end_time: { seconds: 1797382800 }, predicted_electrical_energy_range: 410 },
+        metadata: meta(),
+      },
+    }),
+  );
+  const ev = summarize(state);
+
+  assert.equal(ev.endOfCharge, new Date(1797382800000).toISOString());
+  assert.equal(ev.minutesRemaining, Math.round((1797382800000 - NOW.getTime()) / 60_000));
+});
+
+test('ohne Kabel oder nach Ladeende wird keine veraltete Uhrzeit gemeldet', () => {
+  const unplugged = stateFrom(idleStatusUpdate(), {
+    fin_or_vin: VIN,
+    endofchargetime: { value: 390, metadata: meta() },
+  });
+  assert.equal(summarize(unplugged).endOfCharge, null);
+
+  const finished = stateFrom(
+    idleStatusUpdate(),
+    chargingStatusUpdate({
+      chargingactive: { metadata: meta() },
+      chargingstatus: { value: 'CHARGINGSTATUS_END_OF_CHARGE', metadata: meta() },
+      endofchargetime: { value: 390, metadata: meta() },
+    }),
+  );
+  const ev = summarize(finished);
+  assert.equal(ev.pluggedIn, true);
+  assert.equal(ev.endOfCharge, null);
+  assert.equal(ev.minutesRemaining, null);
+});
+
+test('Max SOC: direkter Wert, gewähltes Programm und unbekanntes Programm', () => {
+  const direct = stateFrom(idleStatusUpdate(), {
+    fin_or_vin: VIN,
+    max_soc: { value: 85, metadata: meta(), unit: 'PERCENT' },
+  });
+  assert.equal(summarize(direct).maxSoc, 85);
+
+  const home = stateFrom(idleStatusUpdate(), {
+    fin_or_vin: VIN,
+    selected_charge_program: { value: 'SELECTED_CHARGE_PROGRAM_HOME', metadata: meta() },
+  });
+  assert.equal(summarize(home).maxSoc, 90);
+  assert.equal(summarize(home).selectedChargeProgram, 'HOME');
+
+  const other = stateFrom(idleStatusUpdate(), {
+    fin_or_vin: VIN,
+    selected_charge_program: { value: 'SELECTED_CHARGE_PROGRAM_AC_EV_TIMER', metadata: meta() },
+  });
+  assert.equal(summarize(other).maxSoc, null);
+});
+
+test('der Steckerstatus fällt auf den Ladestatus zurück', () => {
+  const state = new VehicleState(VIN);
+  state.applyStatus({
+    fin_or_vin: VIN,
+    full_update: true,
+    chargingstatus: { value: 'CHARGINGSTATUS_CHARGE_CABLE_UNPLUGGED', metadata: meta() },
+  });
+  assert.equal(summarize(state).pluggedIn, false);
+
+  state.applyStatus({ fin_or_vin: VIN, full_update: true, soc: { value: 50, metadata: meta() } });
+  assert.equal(summarize(state).pluggedIn, null);
+});
+
+test('altes Format: Zahlen werden zu Enum-Namen, Meilen zu Kilometern', () => {
+  const state = new VehicleState(VIN);
+  const changed = state.applyVep(
+    vepUpdate({
+      vin: VIN,
+      full_update: true,
+      attributes: {
+        soc: { int_value: 64, timestamp_in_ms: 1797350000500, ratio_unit: 'PERCENT', display_value: '64' },
+        rangeelectric: { int_value: 100, distance_unit: 'MILES' },
+        odo: { int_value: 20000, distance_unit: 'KILOMETERS' },
+        chargingactive: { bool_value: true },
+        chargingstatus: { int_value: 0 },
+        chargingPower: { double_value: 7.2 },
+        selectedChargeProgram: { int_value: 2 },
+        chargePrograms: {
+          charge_programs_value: {
+            charge_program_parameters: [
+              { charge_program: 'DEFAULT_CHARGE_PROGRAM', max_soc: 80 },
+              { charge_program: 'INSTANT_CHARGE_PROGRAM', max_soc: 100 },
+              { charge_program: 'HOME_CHARGE_PROGRAM', max_soc: 90 },
+            ],
+          },
+        },
+        endofchargetime: { int_value: 390 },
+        endofChargeTimeWeekday: { int_value: 2 },
+        ignitionstate: { int_value: 4 },
+        maxSoc: { nil_value: true, status: 4 },
+        chargeCouplerACStatus: { int_value: 0 },
+      },
+    }),
+  );
+  const { lastUpdate, ...ev } = summarize(state);
+
+  assert.equal(changed.length, 13);
+  assert.equal(state.format, 'vep');
+  assert.deepEqual(state.get('soc'), {
+    value: 64,
+    status: 'VALID',
+    timestamp: 1797350000500,
+    unit: 'PERCENT',
+    displayValue: '64',
+  });
+  assert.equal(state.get('maxSoc').status, 'NOT_AVAILABLE');
+  assert.deepEqual(ev, {
+    vin: VIN,
+    soc: 64,
+    maxSoc: 90,
+    rangeKm: 161,
+    chargingActive: true,
+    chargingStatus: 'CHARGING',
+    chargingPowerKw: 7.2,
+    endOfCharge: '2026-12-16T05:30:00.000Z',
+    minutesRemaining: 510,
+    pluggedIn: true,
+    selectedChargeProgram: 'HOME',
+    odometerKm: 20000,
+    ignition: 'ON',
+    dataTimestamp: DATA_TIMESTAMP,
+  });
+});
+
+test('altes Format: Teilupdates ergänzen den Stand', () => {
+  const state = new VehicleState(VIN);
+  state.applyVep(vepUpdate({ full_update: true, attributes: { soc: { int_value: 64 }, chargingactive: { bool_value: true } } }));
+
+  const changed = state.applyVep(vepUpdate({ attributes: { soc: { int_value: 65 }, chargingactive: { bool_value: true } } }));
+
+  assert.deepEqual(changed, ['soc']);
+  assert.equal(state.value('soc'), 65);
+  assert.equal(state.value('chargingactive'), true);
+});

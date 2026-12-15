@@ -1,0 +1,58 @@
+<script type="text/javascript">
+    RED.nodes.registerType('mercedes-account', {
+        category: 'config',
+        defaults: {
+            name: { value: '' },
+            region: { value: 'Europe', required: true },
+            timeZone: { value: '' },
+            reconnectDelay: {
+                value: 60,
+                required: true,
+                validate: function (value) {
+                    return /^\d+$/.test(String(value).trim()) && Number(value) >= 30;
+                },
+            },
+        },
+        credentials: {
+            email: { type: 'text' },
+            password: { type: 'password' },
+        },
+        label: function () {
+            return this.name || this._('mercedes-account.label.default-name');
+        },
+    });
+</script>
+
+<script type="text/html" data-template-name="mercedes-account">
+    <div class="form-row">
+        <label for="node-config-input-name"><i class="fa fa-tag"></i> <span data-i18n="node-red:common.label.name"></span></label>
+        <input type="text" id="node-config-input-name" data-i18n="[placeholder]node-red:common.label.name">
+    </div>
+    <div class="form-row">
+        <label for="node-config-input-region"><i class="fa fa-globe"></i> <span data-i18n="mercedes-account.label.region"></span></label>
+        <select id="node-config-input-region">
+            <option value="Europe" data-i18n="mercedes-account.region.europe"></option>
+            <option value="North America" data-i18n="mercedes-account.region.noram"></option>
+            <option value="Asia-Pacific" data-i18n="mercedes-account.region.apac"></option>
+        </select>
+    </div>
+    <div class="form-row">
+        <label for="node-config-input-email"><i class="fa fa-user"></i> <span data-i18n="mercedes-account.label.email"></span></label>
+        <input type="text" id="node-config-input-email" autocomplete="off">
+    </div>
+    <div class="form-row">
+        <label for="node-config-input-password"><i class="fa fa-lock"></i> <span data-i18n="mercedes-account.label.password"></span></label>
+        <input type="password" id="node-config-input-password" autocomplete="new-password">
+    </div>
+    <div class="form-tips" style="margin-bottom: 12px;" data-i18n="[html]mercedes-account.hint.credentials"></div>
+    <div class="form-row">
+        <label for="node-config-input-timeZone"><i class="fa fa-clock-o"></i> <span data-i18n="mercedes-account.label.timezone"></span></label>
+        <input type="text" id="node-config-input-timeZone" placeholder="Europe/Berlin">
+    </div>
+    <div class="form-row">
+        <label for="node-config-input-reconnectDelay"><i class="fa fa-refresh"></i> <span data-i18n="mercedes-account.label.reconnect"></span></label>
+        <input type="text" id="node-config-input-reconnectDelay" style="width: 70px;">
+        <span data-i18n="mercedes-account.label.seconds"></span>
+    </div>
+    <div class="form-tips" data-i18n="[html]mercedes-account.hint.connection"></div>
+</script>

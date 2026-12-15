@@ -1,0 +1,27 @@
+{
+    "mercedes-account": {
+        "label": {
+            "default-name": "Mercedes account",
+            "region": "Region",
+            "email": "E-mail",
+            "password": "Password",
+            "timezone": "Time zone",
+            "reconnect": "Pause",
+            "seconds": "seconds"
+        },
+        "region": {
+            "europe": "Europe",
+            "noram": "North America",
+            "apac": "Asia-Pacific"
+        },
+        "hint": {
+            "credentials": "Accounts with two-factor authentication do not work. A separate Mercedes me account without 2FA that is invited to the vehicle is recommended.",
+            "connection": "<b>Time zone</b>: only needed if Node-RED runs in a different time zone than the vehicle, e.g. <code>Europe/Berlin</code>. <b>Pause</b>: time between two connections while the vehicle is idle (at least 30 seconds)."
+        },
+        "errors": {
+            "no-credentials": "No credentials configured. Enter e-mail and password in the Mercedes account node.",
+            "invalid-timezone": "Unknown time zone \"__timeZone__\"; using the system time zone instead.",
+            "blocked": "Mercedes rejects the connection with HTTP 429 (re-login: __relogin__)."
+        }
+    }
+}

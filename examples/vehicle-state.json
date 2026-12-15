@@ -1,0 +1,61 @@
+[
+    {
+        "id": "mercedes-example-tab",
+        "type": "tab",
+        "label": "Mercedes",
+        "info": "Gibt den Zustand des Fahrzeugs aus, sobald sich ein Wert ändert, und auf Knopfdruck.\n\nVor dem Deploy im Konto-Node E-Mail und Passwort eintragen."
+    },
+    {
+        "id": "mercedes-example-account",
+        "type": "mercedes-account",
+        "name": "Mercedes me",
+        "region": "Europe",
+        "timeZone": "",
+        "reconnectDelay": 60
+    },
+    {
+        "id": "mercedes-example-inject",
+        "type": "inject",
+        "z": "mercedes-example-tab",
+        "name": "Zustand abfragen",
+        "props": [{ "p": "payload" }],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 150,
+        "y": 100,
+        "wires": [["mercedes-example-vehicle"]]
+    },
+    {
+        "id": "mercedes-example-vehicle",
+        "type": "mercedes-vehicle",
+        "z": "mercedes-example-tab",
+        "name": "",
+        "account": "mercedes-example-account",
+        "vin": "",
+        "output": "change",
+        "attributes": false,
+        "x": 380,
+        "y": 100,
+        "wires": [["mercedes-example-debug"]]
+    },
+    {
+        "id": "mercedes-example-debug",
+        "type": "debug",
+        "z": "mercedes-example-tab",
+        "name": "Fahrzeug",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "x": 590,
+        "y": 100,
+        "wires": []
+    }
+]

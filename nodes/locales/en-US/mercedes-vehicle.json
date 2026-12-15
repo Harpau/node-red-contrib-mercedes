@@ -1,0 +1,37 @@
+{
+    "mercedes-vehicle": {
+        "label": {
+            "palette": "mercedes vehicle",
+            "account": "Account",
+            "vin": "VIN",
+            "lookup": "Load the vehicles of the account",
+            "output": "Output",
+            "attributes": "Add all attributes as msg.attributes"
+        },
+        "placeholder": {
+            "vin": "empty = all vehicles of the account"
+        },
+        "output": {
+            "change": "when a value changes",
+            "update": "on every update from the vehicle",
+            "request": "only on request (incoming message)"
+        },
+        "status": {
+            "no-account": "no account",
+            "auth-required": "sign-in required",
+            "blocked": "blocked (HTTP 429)",
+            "error": "connection error",
+            "stopped": "not connected",
+            "waiting": "waiting for data"
+        },
+        "errors": {
+            "no-data": "No vehicle data received yet."
+        },
+        "editor": {
+            "select-account": "Select an account first.",
+            "deploy-first": "The account is not deployed yet. Deploy first, then load the vehicles.",
+            "lookup-failed": "The vehicles could not be loaded.",
+            "no-vehicles": "No vehicles are assigned to this account."
+        }
+    }
+}

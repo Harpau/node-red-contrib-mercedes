@@ -1,0 +1,20 @@
+<script type="text/html" data-help-name="mercedes-account">
+    <p>A Mercedes-Benz account. All vehicle nodes that use this account share one connection.</p>
+    <h3>Settings</h3>
+    <dl class="message-properties">
+        <dt>Region</dt>
+        <dd>The region the account belongs to.</dd>
+        <dt>E-mail, Password</dt>
+        <dd>The credentials of the Mercedes me account. They are stored in the Node-RED credential store and are used to sign in and to sign in again when needed.</dd>
+        <dt>Time zone <span class="property-type">optional</span></dt>
+        <dd>Older models report the end of charging as a wall-clock time. Set the vehicle's time zone here, e.g. <code>Europe/Berlin</code>, if Node-RED runs in a different one (for example in a container using UTC).</dd>
+        <dt>Pause</dt>
+        <dd>While the vehicle is idle, the connection is closed after 30 seconds without data and opened again after this pause. With the ignition on it stays open.</dd>
+    </dl>
+    <h3>Details</h3>
+    <p>The node uses the interface of the Mercedes-Benz app. It is unofficial and undocumented, can change at any time, and Mercedes-Benz may block accounts that use it.</p>
+    <p>Accounts with two-factor authentication do not work. A separate Mercedes me account without 2FA that is invited to the vehicle is recommended.</p>
+    <p>The access token is kept in the folder <code>mercedes</code> inside the Node-RED user directory, so that a restart or deploy does not trigger a new sign-in. It is deleted together with the node.</p>
+    <p>Mercedes rejects connections with HTTP 429 once a session has connected in 18 different hours (UTC). The node then signs in again, which lifts the block in Europe. If the block persists, it pauses for about six hours.</p>
+    <p>If Mercedes rejects the credentials, the node does not try them again until the next deploy, because repeated failed sign-ins could lock the account.</p>
+</script>

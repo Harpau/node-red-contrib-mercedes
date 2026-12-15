@@ -1,0 +1,10 @@
+node_modules/
+# Zugangstoken und Mitschnitte enthalten personenbezogene Daten
+.mercedes-token.json
+recordings/
+.env
+*.log
+.DS_Store
+
+# Lokale Node-RED-Testinstanz (enthält Token und Zugangsdaten der Entwicklung)
+.node-red-dev/

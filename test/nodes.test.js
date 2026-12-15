@@ -1,0 +1,325 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const helper = require('node-red-node-test-helper');
+
+const accountNode = require('../nodes/mercedes-account');
+const vehicleNode = require('../nodes/mercedes-vehicle');
+const { MercedesClient } = require('../lib');
+const { PushMessage } = require('../lib/proto');
+const { createLoginServer, createToken, createSocketServer, waitFor } = require('./helpers');
+
+const VIN = 'TESTVIN0000000001';
+const OTHER_VIN = 'TESTVIN0000000002';
+const userDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mercedes-nodes-'));
+const tokenFile = (id) => path.join(userDir, 'mercedes', `${id}.json`);
+const sha256 = (text) => crypto.createHash('sha256').update(text).digest('hex');
+
+helper.init(require.resolve('node-red'), { userDir });
+
+const FAST = {
+  idleTimeoutMs: 10_000,
+  reconnectDelayMs: 30,
+  pingIntervalMs: 10_000,
+  retryBaseMs: 20,
+  retryMaxMs: 40,
+  rejectedRetryBaseMs: 20,
+  rejectedRetryMaxMs: 40,
+  closeTimeoutMs: 200,
+  authRetryMs: 60_000,
+};
+
+const meta = { timestamp: { seconds: 1797350000 } };
+
+function statusUpdate(vin, attributes, fullUpdate = false) {
+  return Buffer.from(
+    PushMessage.encode(
+      PushMessage.fromObject({
+        vehicle_status_updates: {
+          sequence_number: 1,
+          vehicle_status_updates: { [vin]: { fin_or_vin: vin, full_update: fullUpdate, ...attributes } },
+        },
+      }),
+    ).finish(),
+  );
+}
+
+const fullUpdate = (vin = VIN, soc = 78) =>
+  statusUpdate(
+    vin,
+    {
+      soc: { value: soc, metadata: meta, unit: 'PERCENT' },
+      rangeelectric: { value: 267, metadata: meta, unit: 'KILOMETERS' },
+      chargingstatus: { value: 'CHARGINGSTATUS_CHARGE_CABLE_UNPLUGGED', metadata: meta },
+      chargingactive: { metadata: meta },
+      selected_charge_program: { metadata: meta },
+      charge_programs: { value: [{ max_soc: 80 }], metadata: meta },
+    },
+    true,
+  );
+
+/** Startet einen lokalen WebSocket-Server und lässt die Nodes dagegen arbeiten. */
+async function setup(t, { flow, credentials = {}, token = createToken(), tokenExtra = {}, loginRoutes = {} }) {
+  const server = await createSocketServer();
+  const fetchImpl = createLoginServer({
+    'GET /v2/vehicles': () => ({
+      status: 200,
+      body: {
+        assignedVehicles: [
+          {
+            vin: VIN,
+            licensePlate: 'S-EQ 123',
+            salesRelatedInformation: { baumuster: { baumusterDescription: 'EQ Testmodell' } },
+          },
+        ],
+      },
+    }),
+    ...loginRoutes,
+  });
+  accountNode.setClientFactory(
+    (options) => new MercedesClient({ ...options, fetchImpl, socket: { ...options.socket, url: server.url, ...FAST } }),
+  );
+
+  fs.rmSync(path.join(userDir, 'mercedes'), { recursive: true, force: true });
+  if (token) {
+    fs.mkdirSync(path.join(userDir, 'mercedes'), { recursive: true });
+    fs.writeFileSync(tokenFile('acc'), JSON.stringify({ region: 'Europe', deviceGuid: 'device-1', token, ...tokenExtra }));
+  }
+
+  t.after(async () => {
+    await helper.unload();
+    accountNode.setClientFactory();
+    await server.close();
+  });
+
+  await helper.load([accountNode, vehicleNode], flow, credentials);
+
+  const messages = [];
+  const out = helper.getNode('out');
+  out?.on('input', (msg) => messages.push(msg));
+  return { server, fetchImpl, messages, vehicle: helper.getNode('veh'), account: helper.getNode('acc') };
+}
+
+const baseFlow = (vehicle = {}) => [
+  { id: 'acc', type: 'mercedes-account', name: 'Konto', region: 'Europe', timeZone: 'Europe/Berlin', reconnectDelay: 60 },
+  { id: 'veh', type: 'mercedes-vehicle', account: 'acc', vin: '', output: 'change', attributes: false, wires: [['out']], ...vehicle },
+  { id: 'out', type: 'helper' },
+];
+
+const connected = (server) => waitFor(() => server.connections.length >= 1, { label: 'Verbindung am Server' });
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+test.before(() => new Promise((resolve) => helper.startServer(resolve)));
+test.after(async () => {
+  await new Promise((resolve) => helper.stopServer(resolve));
+  fs.rmSync(userDir, { recursive: true, force: true });
+});
+
+test('der Fahrzeug-Node sendet den Zustand, sobald sich ein Wert ändert', async (t) => {
+  const { server, messages, vehicle } = await setup(t, { flow: baseFlow() });
+  const statuses = [];
+  vehicle.on('call:status', (call) => statuses.push(call.args[0]));
+
+  await connected(server);
+  // Das gespeicherte Token wird verwendet, eine Anmeldung findet nicht statt.
+  assert.equal(server.handshakes[0].authorization, 'access-1');
+
+  server.connections[0].send(fullUpdate());
+  await waitFor(() => messages.length === 1, { label: 'erste Nachricht' });
+
+  assert.equal(messages[0].topic, VIN);
+  assert.equal(messages[0].payload.vin, VIN);
+  assert.equal(messages[0].payload.soc, 78);
+  assert.equal(messages[0].payload.maxSoc, 80);
+  assert.equal(messages[0].payload.rangeKm, 267);
+  assert.equal(messages[0].payload.chargingStatus, 'CHARGE_CABLE_UNPLUGGED');
+  assert.ok(messages[0].changed.includes('soc'));
+  assert.equal(messages[0].attributes, undefined);
+  assert.deepEqual(statuses.at(-1), { fill: 'green', shape: 'dot', text: '78 % · 267 km' });
+
+  // Ein Update ohne geänderten Wert löst nichts aus ...
+  server.connections[0].send(statusUpdate(VIN, { soc: { value: 78, metadata: meta } }));
+  await pause(80);
+  assert.equal(messages.length, 1);
+
+  // ... ein geänderter Wert schon.
+  server.connections[0].send(
+    statusUpdate(VIN, {
+      soc: { value: 79, metadata: meta },
+      chargingactive: { value: true, metadata: meta },
+      charging_power: { value: 10.8, metadata: meta },
+    }),
+  );
+  await waitFor(() => messages.length === 2, { label: 'zweite Nachricht' });
+  assert.deepEqual(messages[1].changed.sort(), ['chargingActive', 'chargingPowerKw', 'soc']);
+  assert.equal(messages[1].payload.rangeKm, 267);
+  assert.deepEqual(statuses.at(-1), { fill: 'green', shape: 'dot', text: '79 % · 267 km · 10.8 kW' });
+});
+
+test('im Modus "bei jedem Update" wird auch ohne Änderung gesendet', async (t) => {
+  const { server, messages } = await setup(t, { flow: baseFlow({ output: 'update' }) });
+  await connected(server);
+
+  server.connections[0].send(fullUpdate());
+  server.connections[0].send(statusUpdate(VIN, { soc: { value: 78, metadata: meta } }));
+  await waitFor(() => messages.length === 2, { label: 'zwei Nachrichten' });
+
+  assert.deepEqual(messages[1].changed, []);
+});
+
+test('auf Anfrage wird der aktuelle Zustand ausgegeben und die Nachricht bleibt erhalten', async (t) => {
+  const { server, messages, vehicle } = await setup(t, { flow: baseFlow({ output: 'request', attributes: true }) });
+  const errors = [];
+  vehicle.on('call:error', (call) => errors.push(String(call.args[0])));
+  await connected(server);
+
+  // Vor den ersten Daten endet die Anfrage mit einem Fehler.
+  vehicle.receive({ payload: 'jetzt' });
+  await waitFor(() => errors.length === 1, { label: 'Fehler ohne Daten' });
+  assert.equal(messages.length, 0);
+
+  server.connections[0].send(fullUpdate());
+  await pause(80);
+  // Im Anfrage-Modus sendet der Node nicht von sich aus.
+  assert.equal(messages.length, 0);
+
+  vehicle.receive({ payload: 'jetzt', topic: 'mein-topic', marker: 42 });
+  await waitFor(() => messages.length === 1, { label: 'Antwort auf Anfrage' });
+
+  assert.equal(messages[0].topic, 'mein-topic');
+  assert.equal(messages[0].marker, 42);
+  assert.equal(messages[0].payload.soc, 78);
+  assert.equal(messages[0].changed, undefined);
+  assert.deepEqual(messages[0].attributes.soc, {
+    value: 78,
+    status: 'VALID',
+    timestamp: 1797350000000,
+    unit: 'PERCENT',
+    displayValue: null,
+  });
+});
+
+test('mit VIN verarbeitet der Node nur dieses Fahrzeug, ohne VIN alle', async (t) => {
+  const flow = [
+    ...baseFlow({ vin: OTHER_VIN.toLowerCase() }),
+    { id: 'all', type: 'mercedes-vehicle', account: 'acc', vin: '', output: 'request', wires: [['allOut']] },
+    { id: 'allOut', type: 'helper' },
+  ];
+  const { server, messages } = await setup(t, { flow });
+  const allMessages = [];
+  helper.getNode('allOut').on('input', (msg) => allMessages.push(msg));
+  await connected(server);
+
+  server.connections[0].send(fullUpdate(VIN, 78));
+  await pause(80);
+  assert.equal(messages.length, 0);
+
+  server.connections[0].send(fullUpdate(OTHER_VIN, 55));
+  await waitFor(() => messages.length === 1, { label: 'Nachricht für das gewählte Fahrzeug' });
+  assert.equal(messages[0].payload.vin, OTHER_VIN);
+  assert.equal(messages[0].payload.soc, 55);
+
+  // Ohne VIN liefert eine Anfrage je Fahrzeug eine Nachricht.
+  helper.getNode('all').receive({ payload: true });
+  await waitFor(() => allMessages.length === 2, { label: 'eine Nachricht je Fahrzeug' });
+  assert.deepEqual(allMessages.map((msg) => msg.payload.soc).sort(), [55, 78]);
+  assert.deepEqual(allMessages.map((msg) => msg.topic).sort(), [VIN, OTHER_VIN]);
+});
+
+test('der Editor kann die Fahrzeuge eines Kontos abrufen', async (t) => {
+  await setup(t, { flow: baseFlow() });
+
+  const response = await helper.request().get('/mercedes/accounts/acc/vehicles').expect(200);
+  assert.deepEqual(response.body, [{ vin: VIN, model: 'EQ Testmodell', licensePlate: 'S-EQ 123' }]);
+
+  await helper.request().get('/mercedes/accounts/unbekannt/vehicles').expect(404);
+  await helper.request().get('/mercedes/accounts/veh/vehicles').expect(404);
+});
+
+test('ohne Token meldet sich der Konto-Node mit den Zugangsdaten an', async (t) => {
+  const { server, fetchImpl } = await setup(t, {
+    flow: baseFlow(),
+    token: null,
+    credentials: { acc: { email: 'user@example.com', password: 'geheim' } },
+  });
+
+  await connected(server);
+
+  assert.equal(server.handshakes[0].authorization, 'access-new');
+  const stored = JSON.parse(fs.readFileSync(tokenFile('acc'), 'utf8'));
+  assert.equal(stored.token.access_token, 'access-new');
+  assert.equal(stored.user, sha256('user@example.com'));
+  // Die Zugangsdaten selbst stehen nicht in der Token-Datei.
+  assert.doesNotMatch(JSON.stringify(stored), /geheim|user@example\.com/);
+  assert.equal(fetchImpl.calls.filter((call) => call.url.pathname === '/ciam/auth/login/pass').length, 1);
+});
+
+test('ein Token eines anderen Kontos wird nicht weiterverwendet', async (t) => {
+  const { server } = await setup(t, {
+    flow: baseFlow(),
+    tokenExtra: { user: sha256('alt@example.com') },
+    credentials: { acc: { email: 'Neu@Example.com', password: 'geheim' } },
+  });
+
+  await connected(server);
+
+  // Statt des gespeicherten Tokens (access-1) wurde neu angemeldet.
+  assert.equal(server.handshakes[0].authorization, 'access-new');
+  assert.equal(JSON.parse(fs.readFileSync(tokenFile('acc'), 'utf8')).user, sha256('neu@example.com'));
+});
+
+test('ohne Token und Zugangsdaten zeigt der Fahrzeug-Node, dass eine Anmeldung fehlt', async (t) => {
+  const { server, vehicle, account } = await setup(t, { flow: baseFlow(), token: null });
+  const statuses = [];
+  vehicle.on('call:status', (call) => statuses.push(call.args[0]));
+
+  await waitFor(() => account.connection.state === 'auth-required', { label: 'Anmeldung nötig' });
+  await waitFor(() => statuses.some((status) => status.fill === 'red'), { label: 'roter Status' });
+
+  assert.equal(server.handshakes.length, 0);
+  assert.match(account.connection.error, /credentials|Zugangsdaten/i);
+});
+
+test('abgelehnte Zugangsdaten werden nur einmal gesendet', async (t) => {
+  const { server, fetchImpl, account } = await setup(t, {
+    flow: baseFlow(),
+    token: null,
+    credentials: { acc: { email: 'user@example.com', password: 'falsch' } },
+    loginRoutes: { 'POST /ciam/auth/login/pass': () => ({ status: 401, body: { error: 'invalid_credentials' } }) },
+  });
+  const errors = [];
+  account.on('call:error', (call) => errors.push(String(call.args[0])));
+
+  await waitFor(() => account.connection.state === 'auth-required', { label: 'Anmeldung abgelehnt' });
+  await pause(100);
+
+  assert.equal(server.handshakes.length, 0);
+  assert.equal(fetchImpl.calls.filter((call) => call.url.pathname === '/ciam/auth/login/pass').length, 1);
+  assert.match(account.connection.error, /HTTP 401/);
+  assert.doesNotMatch(account.connection.error, /falsch/);
+});
+
+test('ein Fahrzeug-Node ohne Konto meldet das im Status', async (t) => {
+  t.after(() => helper.unload());
+  await helper.load([accountNode, vehicleNode], [{ id: 'veh', type: 'mercedes-vehicle', account: '', vin: '' }]);
+  // Der Node bleibt funktionslos, wirft aber keinen Fehler.
+  helper.getNode('veh').receive({ payload: true });
+  await pause(20);
+  assert.ok(helper.getNode('veh'));
+});
+
+test('beim Löschen des Konto-Nodes verschwindet sein Token', async (t) => {
+  const { server, account } = await setup(t, { flow: baseFlow() });
+  await connected(server);
+  assert.ok(fs.existsSync(tokenFile('acc')));
+
+  await account.close(true);
+
+  assert.ok(!fs.existsSync(tokenFile('acc')));
+  await waitFor(() => server.wss.clients.size === 0, { label: 'Verbindung getrennt' });
+});

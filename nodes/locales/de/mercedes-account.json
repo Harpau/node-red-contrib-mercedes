@@ -1,0 +1,27 @@
+{
+    "mercedes-account": {
+        "label": {
+            "default-name": "Mercedes-Konto",
+            "region": "Region",
+            "email": "E-Mail",
+            "password": "Passwort",
+            "timezone": "Zeitzone",
+            "reconnect": "Pause",
+            "seconds": "Sekunden"
+        },
+        "region": {
+            "europe": "Europa",
+            "noram": "Nordamerika",
+            "apac": "Asien-Pazifik"
+        },
+        "hint": {
+            "credentials": "Konten mit Zwei-Faktor-Anmeldung funktionieren nicht. Empfohlen ist ein eigenes Mercedes-me-Konto ohne 2FA, das zum Fahrzeug eingeladen ist.",
+            "connection": "<b>Zeitzone</b>: nur nötig, wenn Node-RED in einer anderen Zeitzone läuft als das Fahrzeug, z. B. <code>Europe/Berlin</code>. <b>Pause</b>: Wartezeit zwischen zwei Verbindungen, solange das Fahrzeug ruht (mindestens 30 Sekunden)."
+        },
+        "errors": {
+            "no-credentials": "Keine Zugangsdaten hinterlegt. Bitte E-Mail und Passwort im Mercedes-Konto-Node eintragen.",
+            "invalid-timezone": "Unbekannte Zeitzone \"__timeZone__\"; stattdessen gilt die Zeitzone des Systems.",
+            "blocked": "Mercedes lehnt die Verbindung mit HTTP 429 ab (Neuanmeldung: __relogin__)."
+        }
+    }
+}

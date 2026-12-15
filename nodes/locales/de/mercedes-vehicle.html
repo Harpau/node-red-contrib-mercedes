@@ -1,0 +1,38 @@
+<script type="text/html" data-help-name="mercedes-vehicle">
+    <p>Gibt den Zustand eines Mercedes-Benz-Elektrofahrzeugs aus: Ladestand, Ladegrenze, Reichweite und Ladedaten.</p>
+    <h3>Eingang</h3>
+    <p>Jede Nachricht veranlasst den Node, den aktuellen Zustand auszugeben. Ihre Eigenschaften bleiben erhalten; <code>msg.payload</code> wird ersetzt.</p>
+    <h3>Ausgang</h3>
+    <dl class="message-properties">
+        <dt>payload <span class="property-type">object</span></dt>
+        <dd>Der Fahrzeugzustand, siehe unten. Werte, die das Fahrzeug nicht meldet, sind <code>null</code>.</dd>
+        <dt>topic <span class="property-type">string</span></dt>
+        <dd>Die VIN, sofern die eingehende Nachricht kein eigenes Topic hat.</dd>
+        <dt>changed <span class="property-type">array</span></dt>
+        <dd>Die Namen der Felder, die sich seit der letzten Nachricht geändert haben. Fehlt bei Nachrichten auf Anfrage.</dd>
+        <dt class="optional">attributes <span class="property-type">object</span></dt>
+        <dd>Alle Attribute, die das Fahrzeug meldet, jeweils als <code>{value, status, timestamp, unit, displayValue}</code>. Nur wenn eingeschaltet.</dd>
+    </dl>
+    <h3>Fahrzeugzustand</h3>
+    <dl class="message-properties">
+        <dt>soc <span class="property-type">number</span></dt><dd>Ladestand in Prozent</dd>
+        <dt>maxSoc <span class="property-type">number</span></dt><dd>Ladegrenze in Prozent</dd>
+        <dt>rangeKm <span class="property-type">number</span></dt><dd>elektrische Reichweite in Kilometern</dd>
+        <dt>chargingActive <span class="property-type">boolean</span></dt><dd><code>true</code>, während geladen wird</dd>
+        <dt>chargingStatus <span class="property-type">string</span></dt><dd>z. B. <code>CHARGING</code>, <code>END_OF_CHARGE</code>, <code>CHARGE_CABLE_UNPLUGGED</code></dd>
+        <dt>chargingPowerKw <span class="property-type">number</span></dt><dd>Ladeleistung in kW</dd>
+        <dt>endOfCharge <span class="property-type">string</span></dt><dd>voraussichtliches Ladeende als ISO-Zeitpunkt</dd>
+        <dt>minutesRemaining <span class="property-type">number</span></dt><dd>Minuten bis zum Ladeende</dd>
+        <dt>pluggedIn <span class="property-type">boolean</span></dt><dd><code>true</code>, wenn ein Ladekabel steckt</dd>
+        <dt>selectedChargeProgram <span class="property-type">string</span></dt><dd>z. B. <code>DEFAULT</code>, <code>HOME</code>, <code>WORK</code></dd>
+        <dt>odometerKm <span class="property-type">number</span></dt><dd>Kilometerstand</dd>
+        <dt>ignition <span class="property-type">string</span></dt><dd><code>LOCK</code>, <code>OFF</code>, <code>ACCESSORY</code>, <code>ON</code> oder <code>START</code></dd>
+        <dt>dataTimestamp <span class="property-type">string</span></dt><dd>Zeitpunkt des jüngsten Werts vom Fahrzeug</dd>
+        <dt>lastUpdate <span class="property-type">string</span></dt><dd>Zeitpunkt der letzten empfangenen Nachricht</dd>
+        <dt>vin <span class="property-type">string</span></dt><dd>die Fahrzeug-Identifizierungsnummer</dd>
+    </dl>
+    <h3>Details</h3>
+    <p>Bleibt die VIN leer, verarbeitet der Node alle Fahrzeuge des Kontos und sendet je Fahrzeug eine Nachricht. Die Suchen-Schaltfläche lädt die Fahrzeuge eines bereits übernommenen Kontos.</p>
+    <p><b>Ausgabe</b> legt fest, wann der Node von sich aus sendet: wenn sich einer der Werte ändert (Zeitstempel und die verbleibenden Minuten zählen nicht), bei jedem Update des Fahrzeugs oder nie. Eine Anfrage per eingehender Nachricht funktioniert in jedem Modus. Liegen noch keine Daten vor, endet die Anfrage mit einem Fehler, den ein Catch-Node abfangen kann.</p>
+    <p>Der Status des Nodes zeigt Ladestand und Reichweite, beim Laden zusätzlich die Ladeleistung.</p>
+</script>

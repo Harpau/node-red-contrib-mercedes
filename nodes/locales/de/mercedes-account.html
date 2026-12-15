@@ -1,0 +1,20 @@
+<script type="text/html" data-help-name="mercedes-account">
+    <p>Ein Mercedes-Benz-Konto. Alle Fahrzeug-Nodes, die dieses Konto verwenden, teilen sich eine Verbindung.</p>
+    <h3>Einstellungen</h3>
+    <dl class="message-properties">
+        <dt>Region</dt>
+        <dd>Die Region, zu der das Konto gehört.</dd>
+        <dt>E-Mail, Passwort</dt>
+        <dd>Die Zugangsdaten des Mercedes-me-Kontos. Sie liegen im Credential-Speicher von Node-RED und dienen der Anmeldung sowie der erneuten Anmeldung bei Bedarf.</dd>
+        <dt>Zeitzone <span class="property-type">optional</span></dt>
+        <dd>Ältere Modelle melden das Ladeende als Uhrzeit. Hier steht die Zeitzone des Fahrzeugs, z. B. <code>Europe/Berlin</code>, falls Node-RED in einer anderen läuft (etwa in einem Container mit UTC).</dd>
+        <dt>Pause</dt>
+        <dd>Solange das Fahrzeug ruht, wird die Verbindung nach 30 Sekunden ohne Daten getrennt und nach dieser Pause wieder aufgebaut. Bei eingeschalteter Zündung bleibt sie offen.</dd>
+    </dl>
+    <h3>Details</h3>
+    <p>Der Node nutzt die Schnittstelle der Mercedes-Benz-App. Sie ist inoffiziell und nicht dokumentiert, kann sich jederzeit ändern, und Mercedes-Benz kann Konten sperren, die sie verwenden.</p>
+    <p>Konten mit Zwei-Faktor-Anmeldung funktionieren nicht. Empfohlen ist ein eigenes Mercedes-me-Konto ohne 2FA, das zum Fahrzeug eingeladen ist.</p>
+    <p>Das Zugangstoken liegt im Ordner <code>mercedes</code> im Benutzerverzeichnis von Node-RED, damit ein Neustart oder Deploy keine neue Anmeldung auslöst. Es wird zusammen mit dem Node gelöscht.</p>
+    <p>Mercedes lehnt Verbindungen mit HTTP 429 ab, sobald eine Sitzung in 18 verschiedenen Stunden (UTC) Verbindungen aufgebaut hat. Der Node meldet sich dann neu an, was die Sperre in Europa aufhebt. Bleibt sie bestehen, pausiert er etwa sechs Stunden.</p>
+    <p>Lehnt Mercedes die Zugangsdaten ab, versucht der Node sie bis zum nächsten Deploy nicht erneut, weil wiederholte Fehlversuche das Konto sperren könnten.</p>
+</script>

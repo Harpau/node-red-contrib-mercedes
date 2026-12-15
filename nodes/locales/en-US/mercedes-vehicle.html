@@ -1,0 +1,38 @@
+<script type="text/html" data-help-name="mercedes-vehicle">
+    <p>Outputs the state of a Mercedes-Benz electric vehicle: state of charge, charge limit, range and charging data.</p>
+    <h3>Inputs</h3>
+    <p>Any message makes the node output the current state. Its properties are kept; <code>msg.payload</code> is replaced.</p>
+    <h3>Outputs</h3>
+    <dl class="message-properties">
+        <dt>payload <span class="property-type">object</span></dt>
+        <dd>The vehicle state, see below. Values the vehicle does not report are <code>null</code>.</dd>
+        <dt>topic <span class="property-type">string</span></dt>
+        <dd>The VIN, unless the incoming message already has a topic.</dd>
+        <dt>changed <span class="property-type">array</span></dt>
+        <dd>The names of the fields that changed since the last message. Not set for messages sent on request.</dd>
+        <dt class="optional">attributes <span class="property-type">object</span></dt>
+        <dd>All attributes the vehicle reports, each as <code>{value, status, timestamp, unit, displayValue}</code>. Only if enabled.</dd>
+    </dl>
+    <h3>Vehicle state</h3>
+    <dl class="message-properties">
+        <dt>soc <span class="property-type">number</span></dt><dd>state of charge in percent</dd>
+        <dt>maxSoc <span class="property-type">number</span></dt><dd>charge limit in percent</dd>
+        <dt>rangeKm <span class="property-type">number</span></dt><dd>electric range in kilometres</dd>
+        <dt>chargingActive <span class="property-type">boolean</span></dt><dd><code>true</code> while charging</dd>
+        <dt>chargingStatus <span class="property-type">string</span></dt><dd>e.g. <code>CHARGING</code>, <code>END_OF_CHARGE</code>, <code>CHARGE_CABLE_UNPLUGGED</code></dd>
+        <dt>chargingPowerKw <span class="property-type">number</span></dt><dd>charging power in kW</dd>
+        <dt>endOfCharge <span class="property-type">string</span></dt><dd>expected end of charging as an ISO timestamp</dd>
+        <dt>minutesRemaining <span class="property-type">number</span></dt><dd>minutes until the end of charging</dd>
+        <dt>pluggedIn <span class="property-type">boolean</span></dt><dd><code>true</code> if a charging cable is connected</dd>
+        <dt>selectedChargeProgram <span class="property-type">string</span></dt><dd>e.g. <code>DEFAULT</code>, <code>HOME</code>, <code>WORK</code></dd>
+        <dt>odometerKm <span class="property-type">number</span></dt><dd>odometer reading in kilometres</dd>
+        <dt>ignition <span class="property-type">string</span></dt><dd><code>LOCK</code>, <code>OFF</code>, <code>ACCESSORY</code>, <code>ON</code> or <code>START</code></dd>
+        <dt>dataTimestamp <span class="property-type">string</span></dt><dd>time of the most recent value from the vehicle</dd>
+        <dt>lastUpdate <span class="property-type">string</span></dt><dd>time the last message was received</dd>
+        <dt>vin <span class="property-type">string</span></dt><dd>the vehicle identification number</dd>
+    </dl>
+    <h3>Details</h3>
+    <p>With the VIN left empty, the node handles all vehicles of the account and sends one message per vehicle. The search button loads the vehicles of a deployed account.</p>
+    <p><b>Output</b> controls when the node sends by itself: when one of the values changes (time stamps and the remaining minutes do not count), on every update from the vehicle, or never. A request by an incoming message works in every mode. If no data has arrived yet, the request ends with an error that a Catch node can handle.</p>
+    <p>The node status shows state of charge and range, plus the charging power while charging.</p>
+</script>

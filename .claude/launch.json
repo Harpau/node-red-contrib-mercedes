@@ -1,0 +1,13 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "node-red-dev",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "tools/dev-node-red.js"
+      ],
+      "port": 18801
+    }
+  ]
+}
