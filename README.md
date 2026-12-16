@@ -320,16 +320,28 @@ Ladeleistung und Ladeende fehlen dort.
 | `nodes/locales/` | Beschriftungen und Hilfetexte auf Deutsch und Englisch |
 | [proto/mercedes.json](proto/mercedes.json) | Schema-Bundle, erzeugt aus mbapi2020 |
 
-## Schema aktualisieren
+## Abgleich mit mbapi2020
 
-mbapi2020 wird häufig an Änderungen der App angepasst. Das Schema lässt sich aus einem
-lokalen Checkout neu erzeugen:
+mbapi2020 wird häufig an Änderungen der App angepasst. Bis zu welchem Commit und Release
+dieses Projekt den Stand von mbapi2020 übernommen hat, steht in
+[proto/source.json](proto/source.json). Was seither dazugekommen ist und dieses Projekt
+betrifft, zeigt der Abgleich gegen einen lokalen Git-Klon von mbapi2020:
 
 ```bash
-npm run update-proto -- /pfad/zu/mbapi2020
+npm run upstream-check -- /pfad/zu/mbapi2020
 ```
 
-Der zugrunde liegende Stand steht in [proto/source.json](proto/source.json).
+Er liest nur und vergleicht mit dem neuesten stabilen Release: geänderte Dateien mit den
+Dateien, die sie hier berühren, Unterschiede im Schema und abweichende Konstanten. Das
+Schema lässt sich aus dem Klon neu erzeugen; das setzt zugleich den Stand in
+`proto/source.json` weiter:
+
+```bash
+npm run update-proto -- /pfad/zu/mbapi2020 --ref=v0.46.1
+```
+
+Ablauf und Regeln der Übernahme beschreibt [docs/upstream-sync.md](docs/upstream-sync.md),
+die Zuordnung der Dateien [tools/upstream-map.json](tools/upstream-map.json).
 
 ## Tests
 

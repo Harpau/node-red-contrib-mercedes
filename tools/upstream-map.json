@@ -1,0 +1,155 @@
+{
+  "description": "Ordnet die Dateien von mbapi2020 diesem Projekt zu. Die erste passende Regel gilt; '*' steht für beliebige Zeichen ohne '/', '**' auch über Verzeichnisse hinweg, '{a,b}' für Alternativen. Dateien ohne Regel gelten als 'unknown' und damit als zu prüfen. Kategorien: schema (wird neu erzeugt), constants (Werte abgleichen), logic (von Python nach JavaScript übertragen), ignore (betrifft dieses Projekt nicht).",
+  "rules": [
+    {
+      "pattern": "custom_components/mbapi2020/proto/*_pb2.py",
+      "category": "schema",
+      "targets": ["proto/mercedes.json"],
+      "note": "Protobuf-Schema; wird mit npm run update-proto neu erzeugt"
+    },
+    {
+      "pattern": "custom_components/mbapi2020/const.py",
+      "category": "constants",
+      "targets": ["lib/constants.js"],
+      "note": "App-Kennung, Adressen und Versionen; enthält daneben Konstanten für Home Assistant und China, die hier nicht gebraucht werden"
+    },
+    {
+      "pattern": "custom_components/mbapi2020/app_version.py",
+      "category": "logic",
+      "targets": ["lib/app-profile.js"],
+      "note": "App-Kennung je Region und Nachschlagen der aktuellen App-Version"
+    },
+    {
+      "pattern": "custom_components/mbapi2020/oauth.py",
+      "category": "logic",
+      "targets": ["lib/auth.js"],
+      "note": "Anmeldung, Token und deren Erneuerung"
+    },
+    {
+      "pattern": "custom_components/mbapi2020/websocket.py",
+      "category": "logic",
+      "targets": ["lib/socket.js", "lib/proto.js"],
+      "note": "Live-Verbindung: Aufbau, Bestätigungen, Wiederaufbau, Verhalten bei HTTP 429"
+    },
+    {
+      "pattern": "custom_components/mbapi2020/ws_pause.py",
+      "category": "logic",
+      "targets": ["lib/socket.js"],
+      "note": "Tägliche Pause der Live-Verbindung gegen das Handshake-Limit"
+    },
+    {
+      "pattern": "custom_components/mbapi2020/webapi.py",
+      "category": "logic",
+      "targets": ["lib/rest.js"],
+      "note": "REST-Zugriff: Fahrzeugliste, Fähigkeiten, Widget-Daten"
+    },
+    {
+      "pattern": "custom_components/mbapi2020/client.py",
+      "category": "logic",
+      "targets": ["lib/client.js", "lib/commands.js", "lib/vehicle-state.js"],
+      "note": "Ablauf der Sitzung, Verarbeitung der Nachrichten und Befehle an das Fahrzeug"
+    },
+    {
+      "pattern": "custom_components/mbapi2020/car.py",
+      "category": "logic",
+      "targets": ["lib/vehicle-state.js", "lib/vehicle-details.js"],
+      "note": "Datenmodell des Fahrzeugs und Listen der Attribute"
+    },
+    {
+      "pattern": "custom_components/mbapi2020/vsu_*.py",
+      "category": "logic",
+      "targets": ["lib/vehicle-state.js"],
+      "note": "Umsetzung des neueren Datenformats (vehicle_status_updates) auf das ältere"
+    },
+    {
+      "pattern": "custom_components/mbapi2020/errors.py",
+      "category": "logic",
+      "targets": ["lib/errors.js"],
+      "note": "Fehlerklassen"
+    },
+    {
+      "pattern": "custom_components/mbapi2020/helper.py",
+      "category": "logic",
+      "targets": ["lib/constants.js", "lib/app-profile.js", "lib/socket.js"],
+      "note": "Adressen je Region, Überwachung der Verbindung (Watchdog), Hilfsfunktionen"
+    },
+    {
+      "pattern": "custom_components/mbapi2020/charging_transactions.py",
+      "category": "ignore",
+      "note": "Ladevorgänge des Kontos; in diesem Projekt nicht umgesetzt"
+    },
+    {
+      "pattern": "custom_components/mbapi2020/china_captcha.py",
+      "category": "ignore",
+      "note": "Anmeldung in China; wird bewusst nicht unterstützt"
+    },
+    {
+      "pattern": "custom_components/mbapi2020/proto_diag.py",
+      "category": "ignore",
+      "note": "Diagnose unbekannter Protobuf-Felder; in diesem Projekt nicht umgesetzt"
+    },
+    {
+      "pattern": "custom_components/mbapi2020/services.*",
+      "category": "ignore",
+      "note": "Dienste von Home Assistant; ein neuer Dienst weist auf einen neuen Befehl in client.py hin"
+    },
+    {
+      "pattern": "custom_components/mbapi2020/{binary_sensor,button,cover,device_tracker,lock,number,sensor,switch}.py",
+      "category": "ignore",
+      "note": "Entitäten von Home Assistant"
+    },
+    {
+      "pattern": "custom_components/mbapi2020/{__init__,config_flow,coordinator,diagnostics,repairs,system_health}.py",
+      "category": "ignore",
+      "note": "Einbindung in Home Assistant"
+    },
+    {
+      "pattern": "custom_components/mbapi2020/{icons,manifest}.json",
+      "category": "ignore",
+      "note": "Einbindung in Home Assistant"
+    },
+    {
+      "pattern": "custom_components/mbapi2020/translations/**",
+      "category": "ignore",
+      "note": "Übersetzungen der Oberfläche von Home Assistant"
+    },
+    {
+      "pattern": "custom_components/mbapi2020/brand/**",
+      "category": "ignore",
+      "note": "Logos"
+    },
+    { "pattern": "tests/**", "category": "ignore", "note": "Tests von mbapi2020" },
+    { "pattern": "docs/**", "category": "ignore", "note": "Dokumentation von mbapi2020" },
+    { "pattern": "scripts/**", "category": "ignore", "note": "Entwicklungswerkzeuge von mbapi2020" },
+    { "pattern": "token-requester/**", "category": "ignore", "note": "Hilfsprogramme für die Anmeldung von Hand" },
+    { "pattern": ".github/**", "category": "ignore", "note": "Projektverwaltung von mbapi2020" },
+    { "pattern": "*", "category": "ignore", "note": "Projektdateien von mbapi2020 im Hauptverzeichnis" }
+  ],
+  "constants": [
+    { "upstream": "RIS_OS_NAME", "ours": ["RIS_OS_NAME"] },
+    { "upstream": "RIS_OS_VERSION", "ours": ["RIS_OS_VERSION"] },
+    { "upstream": "RIS_SDK_VERSION", "ours": ["RIS_SDK_VERSION"] },
+    { "upstream": "WEBSOCKET_USER_AGENT", "ours": ["APP_USER_AGENT"] },
+    { "upstream": "LOGIN_BASE_URI", "ours": ["LOGIN_BASE_URL"] },
+    { "upstream": "LOGIN_APP_ID_EU", "ours": ["LOGIN_CLIENT_ID"] },
+    { "upstream": "DEFAULT_LOCALE", "ours": ["DEFAULT_LOCALE"] },
+    { "upstream": "RIS_APPLICATION_VERSION", "ours": ["REGIONS", "Europe", "applicationVersion"] },
+    { "upstream": "RIS_APPLICATION_VERSION_NA", "ours": ["REGIONS", "North America", "applicationVersion"] },
+    { "upstream": "RIS_APPLICATION_VERSION_PA", "ours": ["REGIONS", "Asia-Pacific", "applicationVersion"] },
+    { "upstream": "X_APPLICATIONNAME_ECE", "ours": ["REGIONS", "Europe", "applicationName"] },
+    { "upstream": "X_APPLICATIONNAME_US", "ours": ["REGIONS", "North America", "applicationName"] },
+    { "upstream": "X_APPLICATIONNAME_AP", "ours": ["REGIONS", "Asia-Pacific", "applicationName"] },
+    { "upstream": "REST_API_BASE", "ours": ["REGIONS", "Europe", "restUrl"] },
+    { "upstream": "REST_API_BASE_NA", "ours": ["REGIONS", "North America", "restUrl"] },
+    { "upstream": "REST_API_BASE_PA", "ours": ["REGIONS", "Asia-Pacific", "restUrl"] },
+    { "upstream": "WEBSOCKET_API_BASE", "ours": ["REGIONS", "Europe", "websocketUrl"] },
+    { "upstream": "WEBSOCKET_API_BASE_NA", "ours": ["REGIONS", "North America", "websocketUrl"] },
+    { "upstream": "WEBSOCKET_API_BASE_PA", "ours": ["REGIONS", "Asia-Pacific", "websocketUrl"] },
+    { "upstream": "WIDGET_API_BASE", "ours": ["REGIONS", "Europe", "widgetUrl"] },
+    { "upstream": "WIDGET_API_BASE_NA", "ours": ["REGIONS", "North America", "widgetUrl"] },
+    { "upstream": "WIDGET_API_BASE_PA", "ours": ["REGIONS", "Asia-Pacific", "widgetUrl"] },
+    { "upstream": "WIDGET_VEHICLEATTRIBUTES_USECASE", "ours": ["WIDGET_USECASE"] },
+    { "upstream": "WIDGET_ANDROID_OS_NAME", "ours": ["WIDGET_ANDROID_PROFILE", "name"] },
+    { "upstream": "WIDGET_ANDROID_OS_VERSION", "ours": ["WIDGET_ANDROID_PROFILE", "version"] }
+  ]
+}

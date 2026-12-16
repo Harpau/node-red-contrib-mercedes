@@ -28,7 +28,8 @@
     "record": "node tools/record.js",
     "command": "node tools/command.js",
     "dev": "node tools/dev-node-red.js",
-    "update-proto": "node tools/update-proto.js"
+    "update-proto": "node tools/update-proto.js",
+    "upstream-check": "node tools/upstream-check.js"
   },
   "files": [
     "THIRD-PARTY-NOTICES.md",

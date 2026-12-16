@@ -2,9 +2,13 @@
 'use strict';
 
 /**
- * Erzeugt proto/mercedes.json aus den `*_pb2.py`-Dateien eines mbapi2020-Checkouts.
+ * Erzeugt proto/mercedes.json aus den `*_pb2.py`-Dateien eines mbapi2020-Klons.
  *
- * Aufruf: node tools/update-proto.js <Pfad zu mbapi2020>
+ * Aufruf: node tools/update-proto.js <Pfad zu mbapi2020> [--ref=<Tag|Commit|Zweig>]
+ *
+ * Ohne `--ref` gilt der ausgecheckte Commit (HEAD) des Klons. Gelesen wird aus dem
+ * Commit, nicht aus dem Arbeitsverzeichnis; so nennt proto/source.json genau den
+ * Stand, aus dem das Schema stammt.
  *
  * mbapi2020 liefert nur die kompilierten Python-Dateien aus. Jede enthält aber den
  * vollständigen Schema-Deskriptor, aus dem sich ein protobufjs-Bundle bauen lässt.
@@ -15,24 +19,17 @@ const path = require('node:path');
 const protobuf = require('protobufjs');
 const descriptor = require('protobufjs/ext/descriptor');
 const { extractSerializedFile } = require('./python-bytes');
+const { SOURCE_URL, parseCommandLine, resolveCommit, tagAt, readProtoSources } = require('./upstream');
 
 // gogo.proto definiert nur Erweiterungen für Code-Generatoren und wird nicht gebraucht.
 const SKIPPED_FILES = new Set(['gogo.proto']);
 const GOOGLE_PREFIX = 'google/protobuf/';
+const REQUIRED_TYPES = ['proto.PushMessage', 'proto.ClientMessage', 'proto.VehicleStatusUpdate'];
 
-function loadDescriptors(protoDir) {
-  const files = fs
-    .readdirSync(protoDir)
-    .filter((name) => name.endsWith('_pb2.py'))
-    .sort();
-  if (files.length === 0) {
-    throw new Error(`Keine *_pb2.py-Dateien in ${protoDir} gefunden`);
-  }
-  return files
-    .map((name) => {
-      const source = fs.readFileSync(path.join(protoDir, name), 'utf8');
-      return descriptor.FileDescriptorProto.decode(extractSerializedFile(source));
-    })
+/** Liest die Schema-Deskriptoren aus den Quelltexten der `*_pb2.py`-Dateien (`{ name, source }`). */
+function decodeDescriptors(sources) {
+  return sources
+    .map(({ source }) => descriptor.FileDescriptorProto.decode(extractSerializedFile(source)))
     .filter((file) => !SKIPPED_FILES.has(file.name));
 }
 
@@ -65,37 +62,56 @@ function buildRoot(fileDescriptors) {
   return protobuf.Root.fromDescriptor({ file: [...googleDescriptors, ...fileDescriptors] }, { keepCase: true });
 }
 
-function readSourceVersion(protoDir) {
-  try {
-    const manifest = JSON.parse(fs.readFileSync(path.join(protoDir, '..', 'manifest.json'), 'utf8'));
-    return manifest.version || null;
-  } catch {
-    return null;
-  }
+/** Baut das Schema-Bundle aus den Quelltexten der `*_pb2.py`-Dateien, in der Form von proto/mercedes.json. */
+function buildSchema(sources) {
+  const root = buildRoot(decodeDescriptors(sources));
+  return JSON.parse(JSON.stringify(root.toJSON()));
+}
+
+/** Schreibt das Bundle so, wie es im Repository liegt. */
+function serializeSchema(schema) {
+  return `${JSON.stringify(schema, null, 1)}\n`;
+}
+
+function countTypes(schema) {
+  let count = 0;
+  const collect = (node) => {
+    for (const nested of Object.values(node.nested || {})) {
+      if (nested.fields) count += 1;
+      collect(nested);
+    }
+  };
+  collect(schema);
+  return count;
 }
 
 function main() {
-  const checkout = process.argv[2];
+  const { positionals, options } = parseCommandLine();
+  const [checkout] = positionals;
   if (!checkout) {
-    console.error('Aufruf: node tools/update-proto.js <Pfad zu mbapi2020>');
+    console.error('Aufruf: node tools/update-proto.js <Pfad zu mbapi2020> [--ref=<Tag|Commit|Zweig>]');
     process.exit(2);
   }
-  const protoDir = path.join(path.resolve(checkout), 'custom_components', 'mbapi2020', 'proto');
-  const root = buildRoot(loadDescriptors(protoDir));
+  const commit = resolveCommit(checkout, options.ref === undefined ? 'HEAD' : options.ref);
+  const schema = buildSchema(readProtoSources(checkout, commit));
 
-  for (const required of ['proto.PushMessage', 'proto.ClientMessage', 'proto.VehicleStatusUpdate']) {
+  const root = protobuf.Root.fromJSON(schema);
+  for (const required of REQUIRED_TYPES) {
     root.lookupType(required);
   }
 
   const outDir = path.join(__dirname, '..', 'proto');
   fs.mkdirSync(outDir, { recursive: true });
-  fs.writeFileSync(path.join(outDir, 'mercedes.json'), `${JSON.stringify(root.toJSON(), null, 1)}\n`);
+  fs.writeFileSync(path.join(outDir, 'mercedes.json'), serializeSchema(schema));
+  const tag = tagAt(checkout, commit);
   fs.writeFileSync(
     path.join(outDir, 'source.json'),
     `${JSON.stringify(
       {
-        source: 'https://github.com/ReneNulschDE/mbapi2020',
-        version: readSourceVersion(protoDir),
+        source: SOURCE_URL,
+        // Bis zu diesem Commit ist mbapi2020 gesichtet und übernommen (siehe docs/upstream-sync.md).
+        commit,
+        tag,
         generated: new Date().toISOString().slice(0, 10),
       },
       null,
@@ -103,15 +119,18 @@ function main() {
     )}\n`,
   );
 
-  const types = [];
-  const collect = (namespace) => {
-    for (const nested of namespace.nestedArray) {
-      if (nested instanceof protobuf.Type) types.push(nested);
-      if (nested.nestedArray) collect(nested);
-    }
-  };
-  collect(root);
-  console.log(`proto/mercedes.json geschrieben (${types.length} Nachrichtentypen).`);
+  console.log(
+    `proto/mercedes.json geschrieben (${countTypes(schema)} Nachrichtentypen), Stand ${tag || commit.slice(0, 7)}.`,
+  );
 }
 
-main();
+if (require.main === module) {
+  try {
+    main();
+  } catch (error) {
+    console.error(`Fehler: ${error.message}`);
+    process.exit(1);
+  }
+}
+
+module.exports = { buildSchema, serializeSchema, countTypes };
