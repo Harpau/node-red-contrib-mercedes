@@ -53,6 +53,26 @@ const COMMAND_CAPABILITIES = {
     },
     { commandName: 'ZEV_PRECONDITIONING_START', isAvailable: true, parameters: [] },
     { commandName: 'ZEV_PRECONDITIONING_STOP', isAvailable: true, parameters: [] },
+    { commandName: 'DOORS_LOCK', isAvailable: true, parameters: [] },
+    {
+      commandName: 'TEMPERATURE_CONFIGURE',
+      isAvailable: true,
+      parameters: [
+        { parameterName: 'TEMPERATURE_POINTS_ZONE', allowedEnums: ['FRONT_LEFT', 'FRONT_RIGHT', 'REAR_CENTER'] },
+        { parameterName: 'TEMPERATURE_POINTS_TEMPERATURE', minValue: 16, maxValue: 28, steps: 1 },
+      ],
+    },
+    { commandName: 'ZEV_PRECONDITION_CONFIGURE', isAvailable: true, parameters: [] },
+    { commandName: 'ZEV_PRECONDITION_CONFIGURE_SEATS', isAvailable: true, parameters: [] },
+    {
+      commandName: 'SIGPOS_START',
+      isAvailable: true,
+      parameters: [{ parameterName: 'SIGPOS_DURATION', minValue: 0, maxValue: 10, steps: 1 }],
+    },
+    { commandName: 'THEFTALARM_SELECT_INTERIOR', isAvailable: true, parameters: [] },
+    { commandName: 'THEFTALARM_DESELECT_INTERIOR', isAvailable: true, parameters: [] },
+    // Ein Befehl, den das Fahrzeug kennt, aber nicht annimmt
+    { commandName: 'WINDOWS_CLOSE', isAvailable: false, parameters: [] },
   ],
 };
 
@@ -603,4 +623,153 @@ test('ungültige Werte und abgelehnte Befehle enden als Fehler ohne Ausgabe', as
 
   assert.equal(messages.length, 0);
   assert.equal(statuses.at(-1).fill, 'red');
+});
+
+// ---------------------------------------------------------------------------
+// Weitere Befehle des Befehls-Nodes
+// ---------------------------------------------------------------------------
+
+/** Schickt eine Nachricht an den Befehls-Node und liefert den dabei gesendeten Befehl. */
+async function sendCommand(context, msg) {
+  const before = context.commandRequests.length;
+  const results = context.messages.length;
+  context.command.receive(msg);
+  await waitFor(() => context.messages.length === results + 1, { label: 'Ergebnis des Befehls' });
+  assert.equal(context.commandRequests.length, before + 1);
+  return context.commandRequests.at(-1);
+}
+
+const temperatures = (request) =>
+  Object.fromEntries(
+    request.temperature_configure.temperature_points.map((point) => [
+      String(point.zone).replace(/_/g, '').toLowerCase(),
+      point.temperature_in_celsius,
+    ]),
+  );
+
+test('Befehle ohne Angaben: der Zeitstempel eines Inject-Nodes stört nicht', async (t) => {
+  const context = await setup(t, { flow: commandFlow({ command: 'lock' }) });
+  await connected(context.server);
+
+  const request = await sendCommand(context, { payload: 1797350000000 });
+
+  assert.equal(request.command, 'doors_lock');
+  assert.equal(context.messages[0].payload.command, 'lock');
+  assert.equal(context.messages[0].payload.state, 'FINISHED');
+});
+
+test('Temperatur: der im Node eingetragene Wert hat Vorrang und gilt für die vorderen Zonen', async (t) => {
+  const context = await setup(t, { flow: commandFlow({ command: 'temperature', temperature: '21.5' }) });
+  await connected(context.server);
+
+  const request = await sendCommand(context, { payload: 26 });
+
+  assert.deepEqual(temperatures(request), { frontleft: 21.5, frontright: 21.5 });
+});
+
+test('Temperatur: Wert aus der Nachricht, als Zahl für die gewählte Zone oder als Zonenliste', async (t) => {
+  const context = await setup(t, { flow: commandFlow({ command: 'temperature', zone: 'frontRight' }) });
+  await connected(context.server);
+
+  // Eine Zahl gilt für die im Node gewählte Zone.
+  assert.deepEqual(temperatures(await sendCommand(context, { payload: 22 })), { frontright: 22 });
+  // Eine Zonenliste gilt so, wie sie ist.
+  assert.deepEqual(temperatures(await sendCommand(context, { payload: { frontLeft: 20, rearCenter: 19 } })), {
+    frontleft: 20,
+    rearcenter: 19,
+  });
+  assert.deepEqual(temperatures(await sendCommand(context, { payload: { temperature: 23.5 } })), { frontright: 23.5 });
+});
+
+test('Sitzheizung: Angaben aus dem Node und aus der Nachricht ergänzen sich', async (t) => {
+  const context = await setup(t, { flow: commandFlow({ command: 'preconditioningSeats', seatFrontLeft: 'true', seatRearRight: '' }) });
+  await connected(context.server);
+
+  const request = await sendCommand(context, { payload: { frontLeft: false, rearLeft: false, rearRight: true } });
+
+  // Vorn links gilt der Node, die übrigen Sitze kommen aus der Nachricht.
+  assert.deepEqual(request.zev_precondition_configure_seats, {
+    front_left: { value: true },
+    rear_left: {},
+    rear_right: { value: true },
+  });
+});
+
+test('Abfahrtszeit: aus dem Node oder aus der Nachricht, auch zum Abschalten', async (t) => {
+  const context = await setup(t, { flow: commandFlow({ command: 'msg' }) });
+  await connected(context.server);
+
+  const set = await sendCommand(context, { command: 'departureTime', payload: '06:45' });
+  assert.deepEqual(set.zev_precondition_configure, { departure_time_mode: 'SINGLE_DEPARTURE', departure_time: 405 });
+
+  for (const payload of ['off', false, { time: 'off' }]) {
+    const off = await sendCommand(context, { command: 'departureTime', payload });
+    assert.deepEqual(off.zev_precondition_configure, {});
+  }
+});
+
+test('Lichtsignal: die Dauer kommt aus dem Node oder aus msg.payload.duration', async (t) => {
+  const context = await setup(t, { flow: commandFlow({ command: 'flashLights' }) });
+  await connected(context.server);
+
+  // Der Zeitstempel eines Inject-Nodes gilt nicht als Dauer.
+  assert.equal((await sendCommand(context, { payload: 1797350000000 })).sigpos_start.sigpos_duration, 8);
+  assert.equal((await sendCommand(context, { payload: { duration: 3 } })).sigpos_start.sigpos_duration, 3);
+});
+
+test('Schutzfunktionen: Ein und Aus aus der Nachricht oder aus dem Node', async (t) => {
+  const context = await setup(t, { flow: commandFlow({ command: 'interiorProtection' }) });
+  const { errors } = watch(context.command);
+  await connected(context.server);
+
+  assert.equal((await sendCommand(context, { payload: false })).command, 'theftalarm_deselect_interior');
+  assert.equal((await sendCommand(context, { payload: 'on' })).command, 'theftalarm_select_interior');
+  assert.equal((await sendCommand(context, { payload: { enabled: false } })).command, 'theftalarm_deselect_interior');
+
+  // Ohne Ja oder Nein wird nichts gesendet.
+  context.command.receive({ payload: 1797350000000 });
+  await waitFor(() => errors.length === 1, { label: 'Fehler ohne Angabe' });
+  assert.equal(context.commandRequests.length, 3);
+});
+
+test('Schutzfunktionen: der im Node gewählte Zustand hat Vorrang', async (t) => {
+  const context = await setup(t, { flow: commandFlow({ command: 'interiorProtection', enabled: 'true' }) });
+  await connected(context.server);
+
+  assert.equal((await sendCommand(context, { payload: false })).command, 'theftalarm_select_interior');
+});
+
+test('der Editor erfährt, welche Befehle ein Fahrzeug annimmt', async (t) => {
+  await setup(t, { flow: commandFlow() });
+  const ask = (account, body) => helper.request().post(`/mercedes/accounts/${account}/commands`).send(body);
+
+  // Ohne VIN gilt das einzige Fahrzeug des Kontos.
+  const response = await ask('acc', { vin: '' }).expect(200);
+  assert.equal(response.body.vin, VIN);
+  assert.deepEqual(response.body.commands, [
+    'maxSoc',
+    'chargeProgram',
+    'preconditioningStart',
+    'preconditioningStop',
+    'temperature',
+    'preconditioningSeats',
+    'departureTime',
+    'lock',
+    'flashLights',
+    'interiorProtection',
+  ]);
+  // Befehle, die das Fahrzeug nicht annimmt, fehlen.
+  assert.ok(!response.body.commands.includes('windowsClose'));
+  assert.deepEqual(response.body.options.maxSoc, { min: 50, max: 100, step: 10 });
+  assert.deepEqual(response.body.options.chargePrograms, ['DEFAULT', 'HOME', 'WORK']);
+  assert.deepEqual(response.body.options.temperature, { min: 16, max: 28, zones: ['frontLeft', 'frontRight', 'rearCenter'] });
+  assert.deepEqual(response.body.options.flashLights, { maxSeconds: 10 });
+  assert.deepEqual(response.body.options.interiorProtection, { on: true, off: true });
+
+  // Die VIN steht im Rumpf der Anfrage; Groß- und Kleinschreibung ist egal.
+  assert.equal((await ask('acc', { vin: VIN.toLowerCase() }).expect(200)).body.vin, VIN);
+
+  assert.equal((await ask('acc', { vin: OTHER_VIN }).expect(400)).body.error, 'unknown-vin');
+  await ask('unbekannt', { vin: '' }).expect(404);
+  await ask('cmd', { vin: '' }).expect(404);
 });

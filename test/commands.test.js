@@ -439,3 +439,369 @@ test('die Fähigkeiten werden vorgehalten und nach einer Änderungsmeldung neu g
   await client.executeCommand(VIN, 'preconditioningStart');
   assert.equal(capabilityCalls(), 2);
 });
+
+// ---------------------------------------------------------------------------
+// Weitere Befehle: Klima, Verriegeln und Schließen, Lichtsignal, Alarmanlage
+// ---------------------------------------------------------------------------
+
+/** Fähigkeiten eines Fahrzeugs, das alle hier umgesetzten Befehle annimmt. */
+function extendedCapabilities(overrides = {}) {
+  const available = { isAvailable: true };
+  return capabilities({
+    DOORS_LOCK: available,
+    WINDOWS_CLOSE: available,
+    SUNROOF_CLOSE: available,
+    TEMPERATURE_CONFIGURE: {
+      isAvailable: true,
+      parameters: [
+        { parameterName: 'TEMPERATURE_POINTS_ZONE', allowedEnums: ['FRONT_LEFT', 'FRONT_RIGHT', 'REAR_CENTER'] },
+        { parameterName: 'TEMPERATURE_POINTS_TEMPERATURE', minValue: 16, maxValue: 28, steps: 1 },
+      ],
+    },
+    ZEV_PRECONDITION_CONFIGURE: {
+      isAvailable: true,
+      parameters: [
+        { parameterName: 'DEPARTURE_TIME', minValue: 0, maxValue: 1439, steps: 1 },
+        { parameterName: 'DEPARTURE_TIME_MODE', allowedEnums: ['DISABLED', 'SINGLE_DEPARTURE', 'WEEKLY_DEPARTURE'] },
+      ],
+    },
+    ZEV_PRECONDITION_CONFIGURE_SEATS: {
+      isAvailable: true,
+      capabilityInformation: ['ONLY_DRIVER_OR_ALL_SEATS'],
+      parameters: [
+        { parameterName: 'FRONT_LEFT_SEAT', allowedBools: 'TRUE_AND_FALSE' },
+        { parameterName: 'FRONT_RIGHT_SEAT', allowedBools: 'ONLY_TRUE' },
+        { parameterName: 'REAR_LEFT_SEAT', allowedBools: 'TRUE_AND_FALSE' },
+        { parameterName: 'REAR_RIGHT_SEAT', allowedBools: 'TRUE_AND_FALSE' },
+      ],
+    },
+    SIGPOS_START: {
+      isAvailable: true,
+      parameters: [
+        { parameterName: 'SIGPOS_DURATION', minValue: 0, maxValue: 10, steps: 1 },
+        { parameterName: 'SIGPOS_TYPE', allowedEnums: ['LIGHT_ONLY'] },
+      ],
+    },
+    THEFTALARM_START: available,
+    THEFTALARM_STOP: available,
+    THEFTALARM_SELECT_INTERIOR: available,
+    THEFTALARM_DESELECT_INTERIOR: available,
+    THEFTALARM_SELECT_TOW: available,
+    THEFTALARM_DESELECT_TOW: available,
+    HVBATTERY_START_CONDITIONING: available,
+    HVBATTERY_STOP_CONDITIONING: available,
+    STOP_CHARGING: available,
+    ...overrides,
+  });
+}
+
+/** Zieltemperaturen 23 °C (vorn links), 21,5 °C (vorn rechts) und 22 °C (hinten Mitte). */
+const temperatureState = () =>
+  idleState({
+    temperature_points: {
+      value: [
+        // FRONT_LEFT ist der erste Enum-Wert und fehlt deshalb als Zone.
+        { temperature: { value: 23, unit: 'CELSIUS' } },
+        { zone: 'FRONT_RIGHT', temperature: { value: 21.5, unit: 'CELSIUS' } },
+        { zone: 'REAR_CENTER', temperature: { value: 22, unit: 'CELSIUS' } },
+      ],
+      metadata: meta,
+    },
+  });
+
+/** Temperaturpunkte eines gesendeten Befehls als {zone: Grad}; die Zone in einheitlicher Schreibweise. */
+const sentTemperatures = (request) =>
+  Object.fromEntries(
+    request.temperature_configure.temperature_points.map((point) => [
+      String(point.zone ?? 'unknown').replace(/_/g, '').toLowerCase(),
+      point.temperature_in_celsius,
+    ]),
+  );
+
+test('Befehle ohne Angaben senden die passende leere Nachricht', async (t) => {
+  const { client, requests } = await setup(t, { commandCapabilities: extendedCapabilities() });
+
+  for (const [name, field, expected] of [
+    ['lock', 'doors_lock', {}],
+    ['windowsClose', 'windows_close', {}],
+    ['sunroofClose', 'sunroof_close', {}],
+    ['alarmStop', 'theftalarm_stop', {}],
+    ['batteryConditioningStart', 'hv_battery_start_conditioning', {}],
+    ['batteryConditioningStop', 'hv_battery_stop_conditioning', {}],
+    ['chargingStop', 'charging_configure', { action: 'STOP' }],
+  ]) {
+    const result = await client.executeCommand(VIN, name);
+    const request = requests.at(-1);
+    assert.equal(request.command, field, name);
+    assert.deepEqual(request[field], expected, name);
+    assert.equal(result.command, name);
+    assert.equal(result.state, 'FINISHED');
+  }
+  assert.equal(requests.length, 7);
+});
+
+test('Temperatur: eine Zahl gilt für alle vorderen Zonen', async (t) => {
+  const { client, requests, sendState } = await setup(t, { commandCapabilities: extendedCapabilities() });
+  await sendState(temperatureState());
+
+  await client.executeCommand(VIN, 'temperature', { temperature: 21 });
+  assert.equal(requests[0].command, 'temperature_configure');
+  assert.deepEqual(sentTemperatures(requests[0]), { frontleft: 21, frontright: 21 });
+
+  await client.executeCommand(VIN, 'temperature', { temperature: '22.5' });
+  assert.deepEqual(sentTemperatures(requests[1]), { frontleft: 22.5, frontright: 22.5 });
+});
+
+test('Temperatur: einzelne Zonen; die übrigen vorderen behalten ihren Wert', async (t) => {
+  const { client, requests, sendState } = await setup(t, { commandCapabilities: extendedCapabilities() });
+  await sendState(temperatureState());
+
+  await client.executeCommand(VIN, 'temperature', { temperature: { frontLeft: 20 } });
+  assert.deepEqual(sentTemperatures(requests[0]), { frontleft: 20, frontright: 21.5 });
+
+  // Hintere Zonen gehen nur mit, wenn eine von ihnen genannt ist.
+  await client.executeCommand(VIN, 'temperature', { temperature: { REAR_CENTER: 19.5 } });
+  assert.deepEqual(sentTemperatures(requests[1]), { frontleft: 23, frontright: 21.5, rearcenter: 19.5 });
+});
+
+test('Temperatur: ohne bekannten Zustand bleibt eine nicht genannte Zone weg', async (t) => {
+  const { client, requests } = await setup(t, { commandCapabilities: extendedCapabilities() });
+
+  await client.executeCommand(VIN, 'temperature', { temperature: { frontRight: 24 } });
+
+  assert.deepEqual(sentTemperatures(requests[0]), { frontright: 24 });
+});
+
+test('Temperatur: ungültige Werte und Zonen werden nicht gesendet', async (t) => {
+  const { client, requests, sendState } = await setup(t, { commandCapabilities: extendedCapabilities() });
+  await sendState(temperatureState());
+
+  for (const temperature of [15, 28.5, 21.3, 'warm', undefined, {}, { frontLeft: 40 }]) {
+    await rejectsWith(client.executeCommand(VIN, 'temperature', { temperature }), 'INVALID');
+  }
+  // Dieses Fahrzeug hat hinten nur eine mittlere Zone.
+  await rejectsWith(client.executeCommand(VIN, 'temperature', { temperature: { rearLeft: 21 } }), 'INVALID', /rearCenter/);
+  assert.equal(requests.length, 0);
+});
+
+test('Sitzheizung der Vorklimatisierung: nur die genannten Sitze werden gesendet', async (t) => {
+  const { client, requests } = await setup(t, { commandCapabilities: extendedCapabilities() });
+
+  await client.executeCommand(VIN, 'preconditioningSeats', { seats: { frontLeft: true, rearLeft: false, rearRight: '' } });
+
+  assert.equal(requests[0].command, 'zev_precondition_configure_seats');
+  // Ein ausgeschalteter Sitz geht als leere Hülle mit, ein nicht genannter gar nicht.
+  assert.deepEqual(requests[0].zev_precondition_configure_seats, { front_left: { value: true }, rear_left: {} });
+
+  await client.executeCommand(VIN, 'preconditioningSeats', { seats: { frontRight: 'on', rearRight: 'aus' } });
+  assert.deepEqual(requests[1].zev_precondition_configure_seats, { front_right: { value: true }, rear_right: {} });
+});
+
+test('Sitzheizung der Vorklimatisierung: ungültige Angaben werden nicht gesendet', async (t) => {
+  const { client, requests } = await setup(t, { commandCapabilities: extendedCapabilities() });
+
+  // Dieses Fahrzeug lässt den Beifahrersitz nur einschalten.
+  await rejectsWith(client.executeCommand(VIN, 'preconditioningSeats', { seats: { frontRight: false } }), 'INVALID', /einschalten/);
+  await rejectsWith(client.executeCommand(VIN, 'preconditioningSeats', { seats: { middle: true } }), 'INVALID');
+  await rejectsWith(client.executeCommand(VIN, 'preconditioningSeats', { seats: { frontLeft: 'vielleicht' } }), 'INVALID');
+  await rejectsWith(client.executeCommand(VIN, 'preconditioningSeats', { seats: {} }), 'INVALID');
+  await rejectsWith(client.executeCommand(VIN, 'preconditioningSeats', {}), 'INVALID');
+  assert.equal(requests.length, 0);
+});
+
+test('Abfahrtszeit: Uhrzeit, Minuten und Abschalten', async (t) => {
+  const { client, requests } = await setup(t, { commandCapabilities: extendedCapabilities() });
+
+  await client.executeCommand(VIN, 'departureTime', { time: '07:30' });
+  assert.equal(requests[0].command, 'zev_precondition_configure');
+  assert.deepEqual(requests[0].zev_precondition_configure, { departure_time_mode: 'SINGLE_DEPARTURE', departure_time: 450 });
+
+  await client.executeCommand(VIN, 'departureTime', { time: 1439 });
+  assert.equal(requests[1].zev_precondition_configure.departure_time, 1439);
+
+  // DISABLED ist der erste Enum-Wert; die Nachricht ist dann leer.
+  for (const time of ['off', false, 'aus']) {
+    await client.executeCommand(VIN, 'departureTime', { time });
+    assert.deepEqual(requests.at(-1).zev_precondition_configure, {});
+  }
+});
+
+test('Abfahrtszeit: ungültige Zeiten werden nicht gesendet', async (t) => {
+  const { client, requests } = await setup(t, { commandCapabilities: extendedCapabilities() });
+
+  for (const time of ['24:00', '07:60', 'morgens', 1440, -5, 7.5, undefined]) {
+    await rejectsWith(client.executeCommand(VIN, 'departureTime', { time }), 'INVALID');
+  }
+  assert.equal(requests.length, 0);
+});
+
+test('Lichtsignal: Dauer mit Standardwert und Obergrenze des Fahrzeugs', async (t) => {
+  const { client, requests } = await setup(t, { commandCapabilities: extendedCapabilities() });
+
+  await client.executeCommand(VIN, 'flashLights');
+  assert.equal(requests[0].command, 'sigpos_start');
+  // Hupe aus und "nur Licht" sind die ersten Enum-Werte und fehlen deshalb.
+  assert.deepEqual(requests[0].sigpos_start, { light_type: 'DIPPED_HEAD_LIGHT', sigpos_duration: 8 });
+
+  await client.executeCommand(VIN, 'flashLights', { duration: '5' });
+  assert.equal(requests[1].sigpos_start.sigpos_duration, 5);
+
+  for (const duration of [11, 0, 2.5, 'lang']) {
+    await rejectsWith(client.executeCommand(VIN, 'flashLights', { duration }), 'INVALID');
+  }
+  assert.equal(requests.length, 2);
+});
+
+test('Lichtsignal: ein Fahrzeug mit kürzerer Obergrenze bekommt sie als Standard', async (t) => {
+  const { client, requests } = await setup(t, {
+    commandCapabilities: extendedCapabilities({
+      SIGPOS_START: { isAvailable: true, parameters: [{ parameterName: 'SIGPOS_DURATION', minValue: 0, maxValue: 5, steps: 1 }] },
+    }),
+  });
+
+  await client.executeCommand(VIN, 'flashLights');
+
+  assert.equal(requests[0].sigpos_start.sigpos_duration, 5);
+});
+
+test('Lichtsignal: nimmt das Fahrzeug nur Hupsignale an, wird nichts gesendet', async (t) => {
+  const { client, requests } = await setup(t, {
+    commandCapabilities: extendedCapabilities({
+      SIGPOS_START: { isAvailable: true, parameters: [{ parameterName: 'SIGPOS_TYPE', allowedEnums: ['HORN_ONLY'] }] },
+    }),
+  });
+
+  await rejectsWith(client.executeCommand(VIN, 'flashLights'), 'UNSUPPORTED');
+  assert.equal(requests.length, 0);
+});
+
+test('Alarmanlage: Alarm auslösen und Schutzfunktionen schalten', async (t) => {
+  const { client, requests } = await setup(t, { commandCapabilities: extendedCapabilities() });
+
+  await client.executeCommand(VIN, 'alarmStart');
+  assert.equal(requests[0].command, 'theftalarm_start');
+  assert.deepEqual(requests[0].theftalarm_start, { alarm_duration_in_seconds: 30 });
+
+  await client.executeCommand(VIN, 'alarmStart', { duration: 10 });
+  assert.equal(requests[1].theftalarm_start.alarm_duration_in_seconds, 10);
+
+  for (const [name, enabled, field] of [
+    ['interiorProtection', true, 'theftalarm_select_interior'],
+    ['interiorProtection', false, 'theftalarm_deselect_interior'],
+    ['towProtection', 'on', 'theftalarm_select_tow'],
+    ['towProtection', 'aus', 'theftalarm_deselect_tow'],
+  ]) {
+    await client.executeCommand(VIN, name, { enabled });
+    assert.equal(requests.at(-1).command, field);
+    assert.deepEqual(requests.at(-1)[field], {});
+  }
+
+  for (const duration of [0, 301, 1.5]) {
+    await rejectsWith(client.executeCommand(VIN, 'alarmStart', { duration }), 'INVALID');
+  }
+  await rejectsWith(client.executeCommand(VIN, 'interiorProtection', { enabled: 'vielleicht' }), 'INVALID');
+  await rejectsWith(client.executeCommand(VIN, 'towProtection', {}), 'INVALID');
+  assert.equal(requests.length, 6);
+});
+
+test('Alarmanlage: lässt sich ein Schutz nur einschalten, wird das Ausschalten nicht gesendet', async (t) => {
+  const { client, requests } = await setup(t, {
+    commandCapabilities: extendedCapabilities({ THEFTALARM_DESELECT_INTERIOR: { isAvailable: false } }),
+  });
+
+  await client.executeCommand(VIN, 'interiorProtection', { enabled: true });
+  await rejectsWith(client.executeCommand(VIN, 'interiorProtection', { enabled: false }), 'UNSUPPORTED');
+  assert.equal(requests.length, 1);
+});
+
+test('Ladeprogramm wählen: die Entriegelung des Ladekabels wird nur auf Wunsch gesendet', async (t) => {
+  const withAutoUnlock = capabilities().commands.find((command) => command.commandName === 'CHARGE_PROGRAM_CONFIGURE');
+  const { client, requests, sendState } = await setup(t, {
+    commandCapabilities: capabilities({
+      CHARGE_PROGRAM_CONFIGURE: {
+        isAvailable: true,
+        parameters: [...withAutoUnlock.parameters, { parameterName: 'AUTO_UNLOCK', allowedBools: 'TRUE_AND_FALSE' }],
+      },
+    }),
+  });
+  await sendState();
+
+  await client.executeCommand(VIN, 'chargeProgram', { program: 'HOME', autoUnlock: true });
+  assert.deepEqual(requests[0].charge_program_configure, {
+    charge_program: 'HOME_CHARGE_PROGRAM',
+    max_soc: { value: 90 },
+    auto_unlock: { value: true },
+  });
+
+  // "Nicht entriegeln" geht als leere Hülle mit.
+  await client.executeCommand(VIN, 'chargeProgram', { program: 'HOME', autoUnlock: 'false' });
+  assert.deepEqual(requests[1].charge_program_configure.auto_unlock, {});
+
+  // Ohne Angabe bleibt die Einstellung des Fahrzeugs unberührt.
+  await client.executeCommand(VIN, 'chargeProgram', { program: 'HOME', autoUnlock: '' });
+  assert.equal('auto_unlock' in requests[2].charge_program_configure, false);
+
+  await rejectsWith(client.executeCommand(VIN, 'chargeProgram', { program: 'HOME', autoUnlock: 'manchmal' }), 'INVALID');
+  assert.equal(requests.length, 3);
+});
+
+test('Ladeprogramm wählen: kennt das Fahrzeug die Kabel-Einstellung nicht, wird nichts gesendet', async (t) => {
+  const { client, requests, sendState } = await setup(t);
+  await sendState();
+
+  await rejectsWith(client.executeCommand(VIN, 'chargeProgram', { program: 'HOME', autoUnlock: true }), 'UNSUPPORTED');
+  assert.equal(requests.length, 0);
+});
+
+test('die neuen Befehle werden ohne passende Fähigkeit nicht gesendet', async (t) => {
+  const { client, requests } = await setup(t);
+
+  for (const [name, params] of [
+    ['lock', {}],
+    ['windowsClose', {}],
+    ['sunroofClose', {}],
+    ['temperature', { temperature: 21 }],
+    ['preconditioningSeats', { seats: { frontLeft: true } }],
+    ['departureTime', { time: '07:30' }],
+    ['flashLights', {}],
+    ['alarmStart', {}],
+    ['alarmStop', {}],
+    ['interiorProtection', { enabled: true }],
+    ['towProtection', { enabled: false }],
+    ['batteryConditioningStart', {}],
+    ['batteryConditioningStop', {}],
+    ['chargingStop', {}],
+  ]) {
+    await rejectsWith(client.executeCommand(VIN, name, params), 'UNSUPPORTED');
+  }
+  assert.equal(requests.length, 0);
+});
+
+test('describeCommands nennt die Befehle des Fahrzeugs und die Werte dazu', async (t) => {
+  const { client } = await setup(t, { commandCapabilities: extendedCapabilities() });
+
+  const { commands, options } = await client.describeCommands(VIN);
+
+  assert.deepEqual(commands, require('../lib').COMMAND_NAMES);
+  assert.equal(commands.length, 18);
+  assert.deepEqual(options, {
+    maxSoc: { min: 50, max: 100, step: 10 },
+    chargePrograms: ['DEFAULT', 'HOME', 'WORK'],
+    autoUnlock: false,
+    temperature: { min: 16, max: 28, zones: ['frontLeft', 'frontRight', 'rearCenter'] },
+    seats: { frontLeft: 'TRUE_AND_FALSE', frontRight: 'ONLY_TRUE', rearLeft: 'TRUE_AND_FALSE', rearRight: 'TRUE_AND_FALSE' },
+    seatsRule: ['ONLY_DRIVER_OR_ALL_SEATS'],
+    flashLights: { maxSeconds: 10 },
+    interiorProtection: { on: true, off: true },
+    towProtection: { on: true, off: true },
+  });
+});
+
+test('describeCommands: ein Fahrzeug mit wenigen Befehlen bekommt nur diese', async (t) => {
+  const { client } = await setup(t);
+
+  const { commands, options } = await client.describeCommands(VIN);
+
+  assert.deepEqual(commands, ['maxSoc', 'chargeProgram', 'preconditioningStart', 'preconditioningStop']);
+  assert.deepEqual(Object.keys(options), ['maxSoc', 'chargePrograms', 'autoUnlock']);
+});

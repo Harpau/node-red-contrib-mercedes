@@ -5,8 +5,9 @@ Ladedaten, dazu Verriegelung, Türen, Fenster und weitere Fahrzeugwerte, über d
 Schnittstelle der Mercedes-Benz-App. Das Protokoll ist aus
 [ReneNulschDE/mbapi2020](https://github.com/ReneNulschDE/mbapi2020) nach Node.js portiert.
 
-**Stand:** Die Nodes lesen Fahrzeugdaten aus und senden vier Befehle: Ladegrenze setzen,
-Ladeprogramm wählen, Vorklimatisierung starten und stoppen.
+**Stand:** Die Nodes lesen Fahrzeugdaten aus und senden Befehle für Laden, Klima,
+Verriegeln und Schließen, Lichtsignal und Alarmanlage. Befehle, die eine PIN verlangen
+(Entriegeln, Öffnen), gibt es nicht.
 
 ## Wichtige Hinweise
 
@@ -61,7 +62,8 @@ Für die Entwicklung lässt sich ein lokaler Checkout einbinden:
 - **mercedes befehl**: sendet bei jeder eingehenden Nachricht einen Befehl an das
   Fahrzeug und gibt das Ergebnis aus, sobald das Fahrzeug ihn bestätigt hat. Der Wert
   steht im Node oder kommt aus `msg.payload`. Scheitert der Befehl, meldet der Node einen
-  Fehler, den ein Catch-Node abfangen kann.
+  Fehler, den ein Catch-Node abfangen kann. Der Dialog fragt beim Fahrzeug ab, welche
+  Befehle es annimmt, und bietet nur diese zur Auswahl an.
 
 Die Felder von `msg.payload` stehen unten unter [Fahrzeugzustand](#fahrzeugzustand) und
 in der Hilfe des Nodes. Beispiel-Flows liegen im Editor unter
@@ -70,14 +72,26 @@ in der Hilfe des Nodes. Beispiel-Flows liegen im Editor unter
 | Befehl | Wert | Hinweis |
 |---|---|---|
 | Ladegrenze setzen (`maxSoc`) | Prozentwert | gilt für das gewählte Ladeprogramm, sofern kein anderes genannt ist |
-| Ladeprogramm wählen (`chargeProgram`) | `DEFAULT`, `HOME` oder `WORK` | ohne Ladegrenze bleibt die bisherige Grenze des Programms |
-| Vorklimatisierung starten (`preconditioningStart`) | – | |
-| Vorklimatisierung stoppen (`preconditioningStop`) | – | |
+| Ladeprogramm wählen (`chargeProgram`) | `DEFAULT`, `HOME` oder `WORK` | ohne Ladegrenze bleibt die bisherige Grenze des Programms; auf Wunsch mit der Einstellung, ob das Ladekabel nach dem Laden automatisch entriegelt wird |
+| Laden stoppen (`chargingStop`) | – | nur aus dem Protokollschema abgeleitet, an keinem Fahrzeug erprobt |
+| Batterie vorkonditionieren, Vorkonditionierung beenden (`batteryConditioningStart`, `batteryConditioningStop`) | – | für das Schnellladen |
+| Vorklimatisierung starten, stoppen (`preconditioningStart`, `preconditioningStop`) | – | |
+| Temperatur setzen (`temperature`) | Grad Celsius, wahlweise je Zone | ohne Zone gilt der Wert für alle vorderen Zonen |
+| Sitzheizung der Vorklimatisierung (`preconditioningSeats`) | an oder aus je Sitz | nicht genannte Sitze bleiben unverändert |
+| Abfahrtszeit einstellen (`departureTime`) | Uhrzeit wie `07:30` oder `off` | einmalige Abfahrtszeit |
+| Verriegeln (`lock`) | – | |
+| Fenster schließen, Schiebedach schließen (`windowsClose`, `sunroofClose`) | – | |
+| Lichtsignal geben (`flashLights`) | Dauer in Sekunden, freiwillig | zum Auffinden des Fahrzeugs |
+| Alarm auslösen, stoppen (`alarmStart`, `alarmStop`) | Dauer in Sekunden, freiwillig | |
+| Innenraumschutz, Abschleppschutz schalten (`interiorProtection`, `towProtection`) | `true` oder `false` | Schutzfunktionen der Alarmanlage |
 
-Welche Befehle und Werte ein Fahrzeug annimmt, nennt es selbst; die Nodes prüfen das vor
-dem Senden. Bei der Ladegrenze sind es meist 50 bis 100 % in Zehnerschritten. Je
-Fahrzeug läuft immer nur ein Befehl. Auf die Bestätigung wird bis zu zwei Minuten
-gewartet; bleibt sie aus, kann der Befehl trotzdem noch ausgeführt werden.
+Welche Befehle und Werte ein Fahrzeug annimmt, nennt es selbst. Der Dialog des
+Befehls-Nodes fragt das zur eingetragenen VIN ab und bietet nur diese Befehle, Programme
+und Temperaturzonen an; dafür muss das Konto übernommen (deployt) sein. Unabhängig davon
+prüfen die Nodes jeden Befehl vor dem Senden. Bei der Ladegrenze sind es meist 50 bis
+100 % in Zehnerschritten. Je Fahrzeug läuft immer nur ein Befehl. Auf die Bestätigung wird
+bis zu zwei Minuten gewartet; bleibt sie aus, kann der Befehl trotzdem noch ausgeführt
+werden.
 
 Lehnt Mercedes die Zugangsdaten ab, sendet der Konto-Node sie bis zum nächsten Deploy
 nicht erneut, damit wiederholte Fehlversuche das Konto nicht sperren.
@@ -102,6 +116,7 @@ npm run listen     # zeigt die Live-Daten, Ende mit Strg+C
 npm run record     # zeichnet 45 s geschwärzt nach recordings/ auf
 npm run command -- status       # zeigt, welche Befehle das Fahrzeug annimmt
 npm run command -- max-soc 80   # setzt die Ladegrenze, mit Rückfrage vor dem Senden
+npm run command -- lock         # verriegelt das Fahrzeug
 ```
 
 Optionen werden nach `--` übergeben, zum Beispiel `npm run listen -- --seconds=120 --raw`.
@@ -112,7 +127,7 @@ Optionen werden nach `--` übergeben, zum Beispiel `npm run listen -- --seconds=
 | `vehicles` | `--full` zeigt VIN und Kennzeichen ungekürzt, `--raw` gibt die Rohdaten aus |
 | `listen` | `--seconds=N`, `--json` (Fahrzeugzustand als JSON), `--raw` (vollständige Nachrichten), `--full`, `--verbose` |
 | `record` | `--seconds=N` (Standard: 45) |
-| `command` | `status`, `max-soc <Prozent> [--program=HOME]`, `charge-program <Programm> [--max-soc=80]`, `precond-start`, `precond-stop`; `--vin=<VIN>` bei mehreren Fahrzeugen, `--yes` sendet ohne Rückfrage |
+| `command` | `status`, `max-soc <Prozent> [--program=HOME]`, `charge-program <Programm> [--max-soc=80] [--auto-unlock=on]`, `precond-start`, `precond-stop`, `temperature <Grad> [--zone=frontLeft]`, `seats --front-left=on --rear-left=off`, `departure <Uhrzeit oder off>`, `lock`, `windows-close`, `sunroof-close`, `flash [--seconds=5]`, `alarm-start [--seconds=30]`, `alarm-stop`, `interior-protection <on oder off>`, `tow-protection <on oder off>`, `battery-conditioning-start`, `battery-conditioning-stop`, `charging-stop`; `--vin=<VIN>` bei mehreren Fahrzeugen, `--yes` sendet ohne Rückfrage |
 
 Mitschnitte dienen als Vorlage für Testdaten. VINs werden durch Platzhalter ersetzt,
 Standortwerte entfernt und Nachrichten mit Kontodaten weggelassen. Kilometerstand,
@@ -236,18 +251,36 @@ const result = await client.executeCommand(vin, 'maxSoc', { value: 80 });
 // { command: 'maxSoc', vin, requestId, state: 'FINISHED', ... }
 ```
 
-`executeCommand` kennt `maxSoc` (`{value, program}`), `chargeProgram` (`{program, maxSoc}`),
-`preconditioningStart` und `preconditioningStop`; `getAvailableCommands(vin)` nennt die
-Befehle, die das Fahrzeug annimmt. Die Live-Verbindung muss gestartet sein. Wartet sie
-gerade auf den nächsten Aufbau, wird für den Befehl sofort verbunden. Das Ereignis
-`command` meldet den Fortschritt. Fehler kommen als `CommandError` mit einem `code`:
-`UNSUPPORTED`, `INVALID`, `BUSY`, `NOT_CONNECTED`, `NO_STATE`, `TIMEOUT` oder `FAILED`
-(dann mit den Meldungen des Fahrzeugs in `errors`).
+`executeCommand` nimmt den Namen eines Befehls aus der Tabelle oben und seine Werte:
+`maxSoc` (`{value, program}`), `chargeProgram` (`{program, maxSoc, autoUnlock}`),
+`temperature` (`{temperature}`), `preconditioningSeats` (`{seats}`), `departureTime`
+(`{time}`), `flashLights` und `alarmStart` (`{duration}`), `interiorProtection` und
+`towProtection` (`{enabled}`); die übrigen brauchen keine Werte. `COMMAND_NAMES` nennt
+alle Namen. `getAvailableCommands(vin)` liefert die Befehle, die das Fahrzeug annimmt,
+`describeCommands(vin)` zusätzlich die Werte, die es dafür nennt (Bereich der
+Ladegrenze, Ladeprogramme, Temperaturzonen).
 
-Alle vier Befehle sind an einem echten Fahrzeug erprobt (Dezember 2026, Head-Unit NTG7):
-Das Fahrzeug bestätigte sie nach 1 bis 13 Sekunden und meldete den geänderten Wert meist
-schon vor der Bestätigung. Andere Fahrzeuge und die Befehlsvarianten für ältere
-Head-Units sind nur gegen einen nachgebildeten Server getestet.
+Die Live-Verbindung muss gestartet sein. Wartet sie gerade auf den nächsten Aufbau, wird
+für den Befehl sofort verbunden. Das Ereignis `command` meldet den Fortschritt. Fehler
+kommen als `CommandError` mit einem `code`: `UNSUPPORTED`, `INVALID`, `BUSY`,
+`NOT_CONNECTED`, `NO_STATE`, `TIMEOUT` oder `FAILED` (dann mit den Meldungen des
+Fahrzeugs in `errors`).
+
+An einem echten Fahrzeug erprobt (Dezember 2026, Head-Unit NTG7) sind Ladegrenze,
+Ladeprogramm, Vorklimatisierung, Verriegeln, Schiebedach schließen, Lichtsignal,
+Temperatur, Abfahrtszeit sowie Innenraum- und Abschleppschutz: Das Fahrzeug bestätigte sie
+nach 1 bis 13 Sekunden und meldete den geänderten Wert meist schon vor der Bestätigung.
+
+Zwei Befehle lehnte dieses Fahrzeug ab, ohne dass die Ursache geklärt ist: „Fenster
+schließen" bei geschlossenen Fenstern (Code 6903) und die Sitzheizung der
+Vorklimatisierung (Code 4051). Das Fahrzeug nennt für die Sitze die Einschränkung „nur
+Fahrersitz oder alle Sitze", und während des Versuchs lief die Vorklimatisierung.
+
+Nicht an einem Fahrzeug erprobt sind „Alarm auslösen" und „Alarm stoppen", die
+Entriegelung des Ladekabels, „Laden stoppen" und die Batterie-Vorkonditionierung, ebenso
+andere Fahrzeuge und die Befehlsvarianten für ältere Head-Units; sie sind nur gegen einen
+nachgebildeten Server getestet. Die Befehle der Alarmanlage und „Laden stoppen" setzt
+mbapi2020 nicht um; sie folgen allein dem Protokollschema.
 
 ### Abfrage ohne Live-Verbindung
 
@@ -267,7 +300,7 @@ Ladeleistung und Ladeende fehlen dort.
 | [lib/proto.js](lib/proto.js) | Protobuf-Schema und Bestätigungsregeln |
 | [lib/vehicle-state.js](lib/vehicle-state.js) | Zusammenführen der Updates, einheitlicher Fahrzeugzustand |
 | [lib/vehicle-details.js](lib/vehicle-details.js) | Verriegelung, Türen, Fenster, Reifen, Warnungen und Fahrtdaten für den Fahrzeugzustand |
-| [lib/commands.js](lib/commands.js) | Befehle an das Fahrzeug, Prüfung gegen dessen Fähigkeiten, Auswertung der Bestätigung |
+| [lib/commands.js](lib/commands.js) | Befehle an das Fahrzeug, Prüfung gegen dessen Fähigkeiten, Auswertung der Bestätigung, Abfrage der unterstützten Befehle |
 | [lib/client.js](lib/client.js) | `MercedesClient`, der Einstiegspunkt |
 | [nodes/mercedes-account.js](nodes/mercedes-account.js) | Konfigurations-Node: Konto, gemeinsame Verbindung, Token-Ablage |
 | [nodes/mercedes-vehicle.js](nodes/mercedes-vehicle.js) | Fahrzeug-Node: Ausgabe bei Änderung, bei jedem Update oder auf Anfrage |

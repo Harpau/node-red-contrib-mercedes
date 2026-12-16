@@ -3,8 +3,12 @@
 const { COMMAND_NAMES } = require('../lib');
 
 const FROM_MESSAGE = 'msg';
+const SEAT_FIELDS = { frontLeft: 'seatFrontLeft', frontRight: 'seatFrontRight', rearLeft: 'seatRearLeft', rearRight: 'seatRearRight' };
 
 const isEmpty = (value) => value === undefined || value === null || value === '';
+/** Eingetragener Wert des Nodes oder undefined, wenn das Feld leer ist. */
+const configured = (value) => (isEmpty(value) ? undefined : String(value).trim());
+const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 module.exports = function (RED) {
   /**
@@ -19,8 +23,22 @@ module.exports = function (RED) {
     const account = RED.nodes.getNode(config.account);
     const configuredVin = (config.vin || '').trim().toUpperCase();
     const configuredCommand = config.command === FROM_MESSAGE || COMMAND_NAMES.includes(config.command) ? config.command : 'maxSoc';
-    const configuredMaxSoc = isEmpty(config.maxSoc) ? undefined : Number(config.maxSoc);
-    const configuredProgram = isEmpty(config.program) ? undefined : String(config.program);
+    // Im Node eingetragene Werte haben Vorrang vor denen der Nachricht.
+    const settings = {
+      maxSoc: isEmpty(config.maxSoc) ? undefined : Number(config.maxSoc),
+      program: configured(config.program),
+      autoUnlock: configured(config.autoUnlock),
+      temperature: configured(config.temperature),
+      zone: configured(config.zone),
+      time: configured(config.time),
+      duration: configured(config.duration),
+      enabled: configured(config.enabled),
+      seats: Object.fromEntries(
+        Object.entries(SEAT_FIELDS)
+          .map(([seat, field]) => [seat, configured(config[field])])
+          .filter(([, value]) => value !== undefined),
+      ),
+    };
 
     if (!account || typeof account.subscribe !== 'function') {
       node.status({ fill: 'red', shape: 'ring', text: RED._('mercedes-command.status.no-account') });
@@ -51,22 +69,41 @@ module.exports = function (RED) {
     /** Stellt die Parameter aus der Konfiguration des Nodes und der Nachricht zusammen. */
     function buildParams(name, msg) {
       const payload = msg.payload;
-      const fromObject = payload !== null && typeof payload === 'object' && !Array.isArray(payload) ? payload : {};
-      const scalar = typeof payload === 'number' || typeof payload === 'string' ? payload : undefined;
+      const fromObject = isObject(payload) ? payload : {};
+      // Einfacher Wert der Nachricht: Zahl, Text oder Ja/Nein
+      const scalar = ['number', 'string', 'boolean'].includes(typeof payload) ? payload : undefined;
 
-      if (name === 'maxSoc') {
-        return {
-          value: configuredMaxSoc ?? fromObject.value ?? scalar,
-          program: configuredProgram ?? fromObject.program,
-        };
+      switch (name) {
+        case 'maxSoc':
+          return { value: settings.maxSoc ?? fromObject.value ?? scalar, program: settings.program ?? fromObject.program };
+        case 'chargeProgram':
+          return {
+            program: settings.program ?? fromObject.program ?? scalar,
+            maxSoc: settings.maxSoc ?? fromObject.maxSoc,
+            autoUnlock: settings.autoUnlock ?? fromObject.autoUnlock,
+          };
+        case 'temperature': {
+          // Aus der Nachricht: eine Zahl, {temperature: 21} oder Zonen wie {frontLeft: 21, rearCenter: 20}
+          const fromMessage = fromObject.temperature ?? (isObject(payload) ? payload : scalar);
+          const value = settings.temperature ?? fromMessage;
+          // Eine im Node gewählte Zone gilt für einen einzelnen Wert, nicht für eine Zonenliste.
+          return { temperature: settings.zone && !isObject(value) && !isEmpty(value) ? { [settings.zone]: value } : value };
+        }
+        case 'preconditioningSeats':
+          return { seats: { ...(isObject(fromObject.seats) ? fromObject.seats : fromObject), ...settings.seats } };
+        case 'departureTime':
+          return { time: settings.time ?? fromObject.time ?? scalar };
+        case 'flashLights':
+        case 'alarmStart':
+          // Die Dauer ist freiwillig und kommt nur aus einem Objekt, damit der Zeitstempel
+          // eines Inject-Nodes nicht als Dauer gilt.
+          return { duration: settings.duration ?? fromObject.duration };
+        case 'interiorProtection':
+        case 'towProtection':
+          return { enabled: settings.enabled ?? fromObject.enabled ?? scalar };
+        default:
+          return {};
       }
-      if (name === 'chargeProgram') {
-        return {
-          program: configuredProgram ?? fromObject.program ?? scalar,
-          maxSoc: configuredMaxSoc ?? fromObject.maxSoc,
-        };
-      }
-      return {};
     }
 
     node.on('input', async (msg, send, done) => {

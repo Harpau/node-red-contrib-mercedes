@@ -1,11 +1,11 @@
 <script type="text/html" data-help-name="mercedes-command">
-    <p>Sendet einen Befehl an ein Mercedes-Benz-Elektrofahrzeug: Ladegrenze setzen, Ladeprogramm wählen, Vorklimatisierung starten oder stoppen.</p>
+    <p>Sendet einen Befehl an ein Mercedes-Benz-Elektrofahrzeug: Laden, Klima, Verriegeln und Schließen, Lichtsignal und Alarmanlage.</p>
     <h3>Eingang</h3>
     <dl class="message-properties">
-        <dt class="optional">payload <span class="property-type">number | string | object</span></dt>
-        <dd>Der Wert des Befehls, sofern er nicht im Node eingetragen ist: die Ladegrenze in Prozent bei <i>Ladegrenze setzen</i>, der Name des Programms (<code>DEFAULT</code>, <code>HOME</code>, <code>WORK</code>) bei <i>Ladeprogramm wählen</i>. Als Objekt sind <code>{value, program}</code> bzw. <code>{program, maxSoc}</code> möglich.</dd>
+        <dt class="optional">payload <span class="property-type">number | string | boolean | object</span></dt>
+        <dd>Der Wert des Befehls, sofern er nicht im Node eingetragen ist; siehe die Liste der Befehle. Im Node eingetragene Werte haben Vorrang.</dd>
         <dt class="optional">command <span class="property-type">string</span></dt>
-        <dd>Nur bei <i>aus msg.command</i>: <code>maxSoc</code>, <code>chargeProgram</code>, <code>preconditioningStart</code> oder <code>preconditioningStop</code>.</dd>
+        <dd>Nur bei <i>aus msg.command</i>: der Name des Befehls aus der Liste unten.</dd>
     </dl>
     <h3>Ausgang</h3>
     <dl class="message-properties">
@@ -14,9 +14,27 @@
         <dt>topic <span class="property-type">string</span></dt>
         <dd>Die VIN, sofern die eingehende Nachricht kein eigenes Topic hat.</dd>
     </dl>
+    <h3>Befehle</h3>
+    <dl class="message-properties">
+        <dt>maxSoc</dt><dd>Ladegrenze setzen. Wert: Prozent, oder <code>{value, program}</code>.</dd>
+        <dt>chargeProgram</dt><dd>Ladeprogramm wählen. Wert: <code>DEFAULT</code>, <code>HOME</code> oder <code>WORK</code>, oder <code>{program, maxSoc, autoUnlock}</code>. <code>autoUnlock</code> legt fest, ob das Ladekabel nach dem Laden automatisch entriegelt wird.</dd>
+        <dt>chargingStop</dt><dd>Laden stoppen. Kein Wert.</dd>
+        <dt>batteryConditioningStart, batteryConditioningStop</dt><dd>Batterie für das Schnellladen vorkonditionieren und die Vorkonditionierung beenden. Kein Wert.</dd>
+        <dt>preconditioningStart, preconditioningStop</dt><dd>Vorklimatisierung starten und stoppen. Kein Wert.</dd>
+        <dt>temperature</dt><dd>Zieltemperatur der Klimatisierung in °C. Wert: eine Zahl für alle vorderen Zonen oder Zonen wie <code>{frontLeft: 21, rearCenter: 20}</code>.</dd>
+        <dt>preconditioningSeats</dt><dd>Sitzheizung bei der Vorklimatisierung je Sitz. Wert: <code>{frontLeft, frontRight, rearLeft, rearRight}</code> mit <code>true</code> oder <code>false</code>; nicht genannte Sitze bleiben unverändert.</dd>
+        <dt>departureTime</dt><dd>Einmalige Abfahrtszeit. Wert: Uhrzeit wie <code>07:30</code>, oder <code>off</code> bzw. <code>false</code> zum Abschalten.</dd>
+        <dt>lock</dt><dd>Fahrzeug verriegeln. Kein Wert.</dd>
+        <dt>windowsClose, sunroofClose</dt><dd>Fenster bzw. Schiebedach schließen. Kein Wert.</dd>
+        <dt>flashLights</dt><dd>Lichtsignal, um das Fahrzeug zu finden. Freiwillig: <code>{duration}</code> in Sekunden.</dd>
+        <dt>alarmStart, alarmStop</dt><dd>Alarm der Alarmanlage auslösen und stoppen. Beim Auslösen freiwillig: <code>{duration}</code> in Sekunden.</dd>
+        <dt>interiorProtection, towProtection</dt><dd>Innenraumschutz bzw. Abschleppschutz der Alarmanlage schalten. Wert: <code>true</code> oder <code>false</code>.</dd>
+    </dl>
     <h3>Details</h3>
+    <p>Der Dialog fragt beim Fahrzeug ab, welche Befehle es annimmt, und bietet nur diese zur Auswahl an. Dafür muss das Konto übernommen (deployt) sein; bei mehreren Fahrzeugen braucht es außerdem die VIN. Ohne diese Angaben stehen alle Befehle zur Auswahl. Unabhängig davon prüft der Node jeden Befehl vor dem Senden gegen die Angaben des Fahrzeugs.</p>
     <p>Jede eingehende Nachricht löst den Befehl aus. Die Bestätigung dauert meist einige Sekunden, bei einem ruhenden Fahrzeug auch länger; der Node wartet bis zu zwei Minuten. Die geänderten Werte erscheinen anschließend am Fahrzeug-Node.</p>
     <p>Scheitert der Befehl, gibt der Node nichts aus und meldet einen Fehler, den ein Catch-Node abfangen kann. Das gilt für ungültige Werte, für Befehle, die das Fahrzeug nicht unterstützt, für eine Ablehnung durch das Fahrzeug und für eine ausbleibende Bestätigung. Bleibt die Bestätigung aus, kann der Befehl trotzdem noch ausgeführt werden.</p>
     <p>Je Fahrzeug läuft immer nur ein Befehl; ein weiterer wird währenddessen abgelehnt. Welche Werte gültig sind, nennt das Fahrzeug selbst, bei der Ladegrenze meist 50 bis 100 % in Zehnerschritten.</p>
+    <p>Befehle, die eine PIN verlangen (Entriegeln, Fenster oder Schiebedach öffnen), gibt es in diesem Node nicht.</p>
     <p>Bleibt die VIN leer, gilt das Fahrzeug des Kontos, sofern es nur eines gibt.</p>
 </script>

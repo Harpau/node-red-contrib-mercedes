@@ -7,18 +7,52 @@
             "lookup": "Load the vehicles of the account",
             "command": "Command",
             "program": "Program",
-            "max-soc": "Charge limit"
+            "max-soc": "Charge limit",
+            "auto-unlock": "Charging cable",
+            "temperature": "Temperature",
+            "zone": "Zone",
+            "time": "Departure time",
+            "duration": "Duration",
+            "enabled": "Switch",
+            "seat-frontLeft": "Front left",
+            "seat-frontRight": "Front right",
+            "seat-rearLeft": "Rear left",
+            "seat-rearRight": "Rear right"
         },
         "placeholder": {
             "vin": "empty = the only vehicle of the account",
             "max-soc-message": "in percent; empty = msg.payload",
-            "max-soc-keep": "in percent; empty = keep the limit of the program"
+            "max-soc-keep": "in percent; empty = keep the limit of the program",
+            "temperature": "in °C; empty = msg.payload",
+            "time": "e.g. 07:30 or off; empty = msg.payload",
+            "duration-signal": "in seconds; empty = 8",
+            "duration-alarm": "in seconds; empty = 30"
+        },
+        "group": {
+            "charging": "Charging",
+            "climate": "Climate",
+            "closing": "Locking and closing",
+            "alarm": "Signal and alarm system"
         },
         "command": {
             "maxSoc": "set charge limit",
             "chargeProgram": "select charge program",
+            "chargingStop": "Stop charging",
+            "batteryConditioningStart": "Precondition battery",
+            "batteryConditioningStop": "End battery preconditioning",
             "preconditioningStart": "start preconditioning",
             "preconditioningStop": "stop preconditioning",
+            "temperature": "Set temperature",
+            "preconditioningSeats": "Seat heating for preconditioning",
+            "departureTime": "Set departure time",
+            "lock": "Lock",
+            "windowsClose": "Close windows",
+            "sunroofClose": "Close sunroof",
+            "flashLights": "Flash lights",
+            "alarmStart": "Trigger alarm",
+            "alarmStop": "Stop alarm",
+            "interiorProtection": "Switch interior protection",
+            "towProtection": "Switch tow-away protection",
             "msg": "from msg.command"
         },
         "program": {
@@ -28,11 +62,57 @@
             "HOME": "Home (HOME)",
             "WORK": "Work (WORK)"
         },
+        "choice": {
+            "keep": "leave unchanged",
+            "auto-unlock-on": "unlock automatically after charging",
+            "auto-unlock-off": "keep locked after charging",
+            "from-message": "from msg.payload",
+            "on": "switch on",
+            "off": "switch off",
+            "seat-on": "seat heating on",
+            "seat-off": "seat heating off"
+        },
+        "zone": {
+            "front": "all front zones",
+            "frontLeft": "front left",
+            "frontCenter": "front centre",
+            "frontRight": "front right",
+            "rearLeft": "rear left",
+            "rearCenter": "rear centre",
+            "rearRight": "rear right",
+            "rear2Left": "third row left",
+            "rear2Center": "third row centre",
+            "rear2Right": "third row right"
+        },
+        "range": {
+            "max-soc": "The vehicle accepts __min__ to __max__ % in steps of __step__.",
+            "temperature": "The vehicle accepts __min__ to __max__ °C.",
+            "duration": "The vehicle accepts at most __maxSeconds__ seconds.",
+            "seats-driver-or-all": "The vehicle accepts only two settings: the driver seat alone or all seats."
+        },
+        "capabilities": {
+            "loading": "Asking which commands the vehicle accepts …",
+            "filtered": "The vehicle accepts __count__ of the __total__ commands. Only these are offered.",
+            "deploy-first": "All commands are offered. Once the account is deployed, the dialog shows only the commands the vehicle accepts.",
+            "vin-required": "All commands are offered. The account has several vehicles; with a VIN entered, the dialog shows only the commands of that vehicle.",
+            "unknown-vin": "All commands are offered. This VIN does not belong to the selected account.",
+            "no-vehicle": "All commands are offered. No vehicle is assigned to the account.",
+            "no-account": "All commands are offered. With an account selected, the dialog shows only the commands the vehicle accepts.",
+            "vin-incomplete": "All commands are offered. The VIN is incomplete.",
+            "failed": "All commands are offered. Asking the vehicle failed: __error__",
+            "unsupported": "(not supported by the vehicle)"
+        },
         "tip": {
             "maxSoc": "Sets the charge limit of the selected charge program. The accepted values depend on the model, usually 50 to 100 % in steps of 10.",
             "chargeProgram": "Switches the vehicle to a charge program. Without a charge limit, the current limit of that program is kept.",
-            "preconditioning": "This command needs no further settings.",
-            "msg": "<code>msg.command</code> names the command: <code>maxSoc</code>, <code>chargeProgram</code>, <code>preconditioningStart</code> or <code>preconditioningStop</code>. The value is taken from <code>msg.payload</code>."
+            "temperature": "Sets the target temperature of the climate control. Without a zone the value applies to all front zones. <code>msg.payload</code> can be a number or name zones, e.g. <code>{\"frontLeft\": 21, \"rearCenter\": 20}</code>.",
+            "preconditioningSeats": "Selects which seats are heated during preconditioning. Seats left unchanged can come from <code>msg.payload</code>, e.g. <code>{\"frontLeft\": true, \"rearLeft\": false}</code>.",
+            "departureTime": "Sets a one-off departure time for which the vehicle is preconditioned. <code>off</code> switches it off.",
+            "flashLights": "Switches the lights on for a few seconds to find the vehicle. The duration can also come as <code>msg.payload.duration</code>.",
+            "alarmStart": "Triggers the alarm of the alarm system. The duration can also come as <code>msg.payload.duration</code>.",
+            "protection": "Switches this protection of the alarm system on or off. From the message, <code>msg.payload</code> with <code>true</code> or <code>false</code> applies.",
+            "none": "This command needs no further input.",
+            "msg": "<code>msg.command</code> names the command, for example <code>maxSoc</code>, <code>lock</code> or <code>temperature</code>; the help lists all names. The value is in <code>msg.payload</code>."
         },
         "status": {
             "no-account": "no account",

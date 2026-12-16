@@ -1,11 +1,11 @@
 <script type="text/html" data-help-name="mercedes-command">
-    <p>Sends a command to a Mercedes-Benz electric vehicle: set the charge limit, select a charge program, start or stop preconditioning.</p>
+    <p>Sends a command to a Mercedes-Benz electric vehicle: charging, climate, locking and closing, light signal and alarm system.</p>
     <h3>Inputs</h3>
     <dl class="message-properties">
-        <dt class="optional">payload <span class="property-type">number | string | object</span></dt>
-        <dd>The value of the command, unless it is set in the node: the charge limit in percent for <i>set charge limit</i>, the name of the program (<code>DEFAULT</code>, <code>HOME</code>, <code>WORK</code>) for <i>select charge program</i>. As an object, <code>{value, program}</code> or <code>{program, maxSoc}</code> are accepted.</dd>
+        <dt class="optional">payload <span class="property-type">number | string | boolean | object</span></dt>
+        <dd>The value of the command unless it is set in the node; see the list of commands. Values set in the node take precedence.</dd>
         <dt class="optional">command <span class="property-type">string</span></dt>
-        <dd>Only for <i>from msg.command</i>: <code>maxSoc</code>, <code>chargeProgram</code>, <code>preconditioningStart</code> or <code>preconditioningStop</code>.</dd>
+        <dd>Only with <i>from msg.command</i>: the name of the command from the list below.</dd>
     </dl>
     <h3>Outputs</h3>
     <dl class="message-properties">
@@ -14,9 +14,27 @@
         <dt>topic <span class="property-type">string</span></dt>
         <dd>The VIN, unless the incoming message already has a topic.</dd>
     </dl>
+    <h3>Commands</h3>
+    <dl class="message-properties">
+        <dt>maxSoc</dt><dd>Set the charge limit. Value: percent, or <code>{value, program}</code>.</dd>
+        <dt>chargeProgram</dt><dd>Select a charge program. Value: <code>DEFAULT</code>, <code>HOME</code> or <code>WORK</code>, or <code>{program, maxSoc, autoUnlock}</code>. <code>autoUnlock</code> controls whether the charging cable is unlocked automatically after charging.</dd>
+        <dt>chargingStop</dt><dd>Stop charging. No value.</dd>
+        <dt>batteryConditioningStart, batteryConditioningStop</dt><dd>Precondition the battery for fast charging and end the preconditioning. No value.</dd>
+        <dt>preconditioningStart, preconditioningStop</dt><dd>Start and stop preconditioning. No value.</dd>
+        <dt>temperature</dt><dd>Target temperature of the climate control in °C. Value: a number for all front zones, or zones such as <code>{frontLeft: 21, rearCenter: 20}</code>.</dd>
+        <dt>preconditioningSeats</dt><dd>Seat heating during preconditioning per seat. Value: <code>{frontLeft, frontRight, rearLeft, rearRight}</code> with <code>true</code> or <code>false</code>; seats not named stay unchanged.</dd>
+        <dt>departureTime</dt><dd>One-off departure time. Value: a time such as <code>07:30</code>, or <code>off</code> or <code>false</code> to switch it off.</dd>
+        <dt>lock</dt><dd>Lock the vehicle. No value.</dd>
+        <dt>windowsClose, sunroofClose</dt><dd>Close the windows or the sunroof. No value.</dd>
+        <dt>flashLights</dt><dd>Flash the lights to find the vehicle. Optional: <code>{duration}</code> in seconds.</dd>
+        <dt>alarmStart, alarmStop</dt><dd>Trigger and stop the alarm of the alarm system. Optional when triggering: <code>{duration}</code> in seconds.</dd>
+        <dt>interiorProtection, towProtection</dt><dd>Switch the interior protection or the tow-away protection of the alarm system. Value: <code>true</code> or <code>false</code>.</dd>
+    </dl>
     <h3>Details</h3>
-    <p>Every incoming message triggers the command. The confirmation usually takes a few seconds, longer if the vehicle is asleep; the node waits up to two minutes. The changed values then show up at the vehicle node.</p>
-    <p>If the command fails, the node sends nothing and reports an error that a Catch node can handle. This applies to invalid values, to commands the vehicle does not support, to a rejection by the vehicle and to a missing confirmation. Without a confirmation, the command may still be carried out.</p>
-    <p>Only one command runs per vehicle at a time; another one is rejected meanwhile. The vehicle itself states which values are valid, for the charge limit usually 50 to 100 % in steps of 10.</p>
-    <p>With the VIN left empty, the node uses the vehicle of the account if there is only one.</p>
+    <p>The dialog asks the vehicle which commands it accepts and offers only those. This needs a deployed account and, with several vehicles, the VIN. Without them all commands are offered. Independently of that, the node checks every command against what the vehicle reports before sending it.</p>
+    <p>Every incoming message triggers the command. The confirmation usually takes a few seconds, longer if the vehicle is asleep; the node waits up to two minutes. The changed values then appear at the vehicle node.</p>
+    <p>If the command fails, the node outputs nothing and reports an error that a Catch node can handle. This applies to invalid values, to commands the vehicle does not support, to a rejection by the vehicle and to a missing confirmation. Without a confirmation the command may still be executed.</p>
+    <p>Only one command runs per vehicle at a time; another one is rejected meanwhile. The vehicle itself reports which values are valid, for the charge limit usually 50 to 100 % in steps of ten.</p>
+    <p>Commands that require a PIN (unlocking, opening windows or the sunroof) are not part of this node.</p>
+    <p>With the VIN left empty, the vehicle of the account is used if there is only one.</p>
 </script>

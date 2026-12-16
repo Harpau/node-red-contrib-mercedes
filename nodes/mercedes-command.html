@@ -1,106 +1,293 @@
 <script type="text/javascript">
-    RED.nodes.registerType('mercedes-command', {
-        category: 'mercedes',
-        color: '#C7D2DC',
-        icon: 'font-awesome/fa-sliders',
-        align: 'right',
-        defaults: {
-            name: { value: '' },
-            account: { value: '', type: 'mercedes-account', required: true },
-            vin: {
-                value: '',
-                validate: function (value) {
-                    const vin = String(value || '').trim();
-                    return vin === '' || /^[A-Za-z0-9]{17}$/.test(vin);
-                },
-            },
-            command: { value: 'maxSoc', required: true },
-            maxSoc: {
-                value: '',
-                validate: function (value) {
-                    const text = String(value === undefined || value === null ? '' : value).trim();
-                    return text === '' || (/^\d+$/.test(text) && Number(text) >= 0 && Number(text) <= 100);
-                },
-            },
-            program: { value: '' },
-        },
-        inputs: 1,
-        outputs: 1,
-        paletteLabel: function () {
-            return this._('mercedes-command.label.palette');
-        },
-        label: function () {
-            if (this.name) return this.name;
-            const key = 'mercedes-command.command.' + this.command;
-            const text = this._(key);
-            return text === key ? this._('mercedes-command.label.palette') : text;
-        },
-        labelStyle: function () {
-            return this.name ? 'node_label_italic' : '';
-        },
-        oneditprepare: function () {
-            const node = this;
+    (function () {
+        // Felder des Dialogs je Befehl; Befehle ohne Eintrag brauchen keine Angaben.
+        const ROWS = {
+            maxSoc: ['program', 'maxSoc'],
+            chargeProgram: ['program', 'maxSoc', 'autoUnlock'],
+            temperature: ['temperature', 'zone'],
+            preconditioningSeats: ['seats'],
+            departureTime: ['time'],
+            flashLights: ['duration'],
+            alarmStart: ['duration'],
+            interiorProtection: ['enabled'],
+            towProtection: ['enabled'],
+        };
+        const ALL_ROWS = ['program', 'maxSoc', 'autoUnlock', 'temperature', 'zone', 'seats', 'time', 'duration', 'enabled'];
+        const SEATS = { frontLeft: 'seatFrontLeft', frontRight: 'seatFrontRight', rearLeft: 'seatRearLeft', rearRight: 'seatRearRight' };
 
-            // Je nach Befehl nur die passenden Felder zeigen.
-            function updateRows() {
-                const command = $('#node-input-command').val();
-                $('.mercedes-command-row-maxSoc').toggle(command === 'maxSoc' || command === 'chargeProgram');
-                $('.mercedes-command-row-program').toggle(command === 'maxSoc' || command === 'chargeProgram');
-                $('.mercedes-command-tip').hide();
-                $('.mercedes-command-tip-' + command).show();
-                $('#node-input-program option[value=""]').text(
-                    node._('mercedes-command.program.' + (command === 'chargeProgram' ? 'from-message' : 'keep')),
-                );
-                $('#node-input-maxSoc').attr(
-                    'placeholder',
-                    node._('mercedes-command.placeholder.' + (command === 'chargeProgram' ? 'max-soc-keep' : 'max-soc-message')),
-                );
-            }
-            $('#node-input-command').on('change', updateRows);
-            updateRows();
+        const optionalNumber = function (min, max, integer) {
+            return function (value) {
+                const text = String(value === undefined || value === null ? '' : value).trim();
+                if (text === '') return true;
+                const number = Number(text.replace(',', '.'));
+                return !isNaN(number) && number >= min && number <= max && (!integer || Number.isInteger(number));
+            };
+        };
 
-            $('#node-input-vin-lookup').on('click', function () {
-                const button = $(this);
-                const account = $('#node-input-account').val();
-                if (!account || account === '_ADD_') {
-                    RED.notify(node._('mercedes-command.editor.select-account'), 'warning');
-                    return;
-                }
-                button.addClass('disabled');
-                $.getJSON('mercedes/accounts/' + encodeURIComponent(account) + '/vehicles')
-                    .done(function (vehicles) {
-                        if (!vehicles.length) {
-                            RED.notify(node._('mercedes-command.editor.no-vehicles'), 'warning');
-                            return;
-                        }
-                        const source = vehicles.map(function (vehicle) {
-                            let label = vehicle.vin;
-                            if (vehicle.model) label += ' – ' + vehicle.model;
-                            if (vehicle.licensePlate) label += ' (' + vehicle.licensePlate + ')';
-                            return { value: vehicle.vin, label: label };
-                        });
-                        $('#node-input-vin')
-                            .autocomplete({
-                                source: source,
-                                minLength: 0,
-                                close: function () {
-                                    $('#node-input-vin').autocomplete('destroy');
-                                },
-                            })
-                            .autocomplete('search', '');
-                    })
-                    .fail(function (xhr) {
-                        const key = xhr.status === 404 ? 'deploy-first' : 'lookup-failed';
-                        const detail = xhr.status !== 404 && xhr.responseJSON && xhr.responseJSON.error;
-                        RED.notify(node._('mercedes-command.editor.' + key) + (detail ? ' ' + detail : ''), 'error');
-                    })
-                    .always(function () {
-                        button.removeClass('disabled');
+        RED.nodes.registerType('mercedes-command', {
+            category: 'mercedes',
+            color: '#C7D2DC',
+            icon: 'font-awesome/fa-sliders',
+            align: 'right',
+            defaults: {
+                name: { value: '' },
+                account: { value: '', type: 'mercedes-account', required: true },
+                vin: {
+                    value: '',
+                    validate: function (value) {
+                        const vin = String(value || '').trim();
+                        return vin === '' || /^[A-Za-z0-9]{17}$/.test(vin);
+                    },
+                },
+                command: { value: 'maxSoc', required: true },
+                maxSoc: { value: '', validate: optionalNumber(0, 100, true) },
+                program: { value: '' },
+                autoUnlock: { value: '' },
+                temperature: { value: '', validate: optionalNumber(0, 40, false) },
+                zone: { value: '' },
+                seatFrontLeft: { value: '' },
+                seatFrontRight: { value: '' },
+                seatRearLeft: { value: '' },
+                seatRearRight: { value: '' },
+                time: {
+                    value: '',
+                    validate: function (value) {
+                        const text = String(value || '').trim().toLowerCase();
+                        return text === '' || text === 'off' || /^([01]?\d|2[0-3]):[0-5]\d$/.test(text);
+                    },
+                },
+                duration: { value: '', validate: optionalNumber(1, 300, true) },
+                enabled: { value: '' },
+            },
+            inputs: 1,
+            outputs: 1,
+            paletteLabel: function () {
+                return this._('mercedes-command.label.palette');
+            },
+            label: function () {
+                if (this.name) return this.name;
+                const key = 'mercedes-command.command.' + this.command;
+                const text = this._(key);
+                return text === key ? this._('mercedes-command.label.palette') : text;
+            },
+            labelStyle: function () {
+                return this.name ? 'node_label_italic' : '';
+            },
+            oneditprepare: function () {
+                const node = this;
+                const select = $('#node-input-command');
+                // Vollständige Liste der Befehle und Auswahlwerte, um sie später je Fahrzeug einzuschränken
+                const allCommands = select.html();
+                const allPrograms = $('#node-input-program').html();
+                const allZones = $('#node-input-zone').html();
+                let supported = null;
+
+                // Je nach Befehl nur die passenden Felder zeigen.
+                function updateRows() {
+                    const command = select.val();
+                    const rows = ROWS[command] || [];
+                    ALL_ROWS.forEach(function (row) {
+                        $('.mercedes-command-row-' + row).toggle(rows.indexOf(row) !== -1);
                     });
-            });
-        },
-    });
+                    $('.mercedes-command-tip').hide();
+                    $('.mercedes-command-tip-' + (ROWS[command] || command === 'msg' ? command : 'none')).show();
+                    $('#node-input-program option[value=""]').text(
+                        node._('mercedes-command.program.' + (command === 'chargeProgram' ? 'from-message' : 'keep')),
+                    );
+                    $('#node-input-maxSoc').attr(
+                        'placeholder',
+                        node._('mercedes-command.placeholder.' + (command === 'chargeProgram' ? 'max-soc-keep' : 'max-soc-message')),
+                    );
+                    $('#node-input-duration').attr(
+                        'placeholder',
+                        node._('mercedes-command.placeholder.' + (command === 'alarmStart' ? 'duration-alarm' : 'duration-signal')),
+                    );
+                }
+
+                function showCapabilityNote(key, values) {
+                    $('#mercedes-command-capabilities').text(node._('mercedes-command.capabilities.' + key, values || {}));
+                }
+
+                // Zeigt nur die Befehle und Werte, die das Fahrzeug annimmt. Ein bereits gewählter,
+                // nicht unterstützter Befehl bleibt sichtbar und wird gekennzeichnet.
+                function applyCapabilities(result) {
+                    const chosen = select.val() || node.command;
+                    // Die Vorlage enthält nur die Schlüssel der Texte; i18n() setzt die Texte wieder ein.
+                    select.html(allCommands).i18n();
+                    if (result) {
+                        select.find('option').each(function () {
+                            const option = $(this);
+                            const name = option.attr('value');
+                            if (name === 'msg' || result.commands.indexOf(name) !== -1) return;
+                            if (name === chosen) option.text(option.text() + ' ' + node._('mercedes-command.capabilities.unsupported'));
+                            else option.remove();
+                        });
+                        select.find('optgroup').each(function () {
+                            if ($(this).children().length === 0) $(this).remove();
+                        });
+                    }
+                    select.val(chosen);
+
+                    const options = (result && result.options) || {};
+                    restrict($('#node-input-program'), allPrograms, options.chargePrograms);
+                    restrict($('#node-input-zone'), allZones, options.temperature && options.temperature.zones);
+                    $('.mercedes-command-row-autoUnlock').toggleClass('mercedes-command-unavailable', options.autoUnlock === false);
+
+                    const maxSoc = options.maxSoc;
+                    $('#mercedes-command-range-maxSoc').text(
+                        maxSoc ? node._('mercedes-command.range.max-soc', maxSoc) : '',
+                    );
+                    $('#mercedes-command-range-temperature').text(
+                        options.temperature ? node._('mercedes-command.range.temperature', options.temperature) : '',
+                    );
+                    $('#mercedes-command-range-duration').text(
+                        options.flashLights && select.val() === 'flashLights'
+                            ? node._('mercedes-command.range.duration', options.flashLights)
+                            : '',
+                    );
+                    $('#mercedes-command-range-seats').text(
+                        (options.seatsRule || []).indexOf('ONLY_DRIVER_OR_ALL_SEATS') !== -1
+                            ? node._('mercedes-command.range.seats-driver-or-all')
+                            : '',
+                    );
+                    // Sitze, die das Fahrzeug nur ein- oder nur ausschalten lässt
+                    Object.keys(SEATS).forEach(function (seat) {
+                        const allowed = (options.seats && options.seats[seat]) || 'TRUE_AND_FALSE';
+                        const input = $('#node-input-' + SEATS[seat]);
+                        input.find('option[value="false"]').prop('disabled', allowed === 'ONLY_TRUE');
+                        input.find('option[value="true"]').prop('disabled', allowed === 'ONLY_FALSE');
+                    });
+                    supported = result;
+                    updateRows();
+                }
+
+                // Beschränkt eine Auswahlliste auf die erlaubten Werte; der leere und der gewählte Eintrag bleiben.
+                function restrict(input, all, allowed) {
+                    const chosen = input.val();
+                    input.html(all).i18n();
+                    if (allowed && allowed.length) {
+                        input.find('option').each(function () {
+                            const value = $(this).attr('value');
+                            if (value !== '' && value !== chosen && allowed.indexOf(value) === -1) $(this).remove();
+                        });
+                    }
+                    input.val(chosen);
+                }
+
+                let lookup = 0;
+                function loadCapabilities() {
+                    const account = $('#node-input-account').val();
+                    const vin = String($('#node-input-vin').val() || '').trim();
+                    const current = ++lookup;
+                    if (!account || account === '_ADD_') {
+                        applyCapabilities(null);
+                        showCapabilityNote('no-account');
+                        return;
+                    }
+                    if (vin !== '' && !/^[A-Za-z0-9]{17}$/.test(vin)) {
+                        applyCapabilities(null);
+                        showCapabilityNote('vin-incomplete');
+                        return;
+                    }
+                    showCapabilityNote('loading');
+                    $.ajax({
+                        url: 'mercedes/accounts/' + encodeURIComponent(account) + '/commands',
+                        method: 'POST',
+                        contentType: 'application/json',
+                        data: JSON.stringify({ vin: vin }),
+                    })
+                        .done(function (result) {
+                            if (current !== lookup) return;
+                            applyCapabilities(result);
+                            showCapabilityNote('filtered', {
+                                count: result.commands.length,
+                                total: $(allCommands).find('option').addBack('option').length - 1,
+                            });
+                        })
+                        .fail(function (xhr) {
+                            if (current !== lookup) return;
+                            applyCapabilities(null);
+                            const reason = xhr.responseJSON && xhr.responseJSON.error;
+                            if (xhr.status === 404) showCapabilityNote('deploy-first');
+                            else if (reason === 'vin-required') showCapabilityNote('vin-required');
+                            else if (reason === 'unknown-vin') showCapabilityNote('unknown-vin');
+                            else if (reason === 'no-vehicle') showCapabilityNote('no-vehicle');
+                            else showCapabilityNote('failed', { error: reason || xhr.statusText || '' });
+                        });
+                }
+
+                select.on('change', function () {
+                    updateRows();
+                    if (supported) {
+                        const flash = supported.options && supported.options.flashLights;
+                        $('#mercedes-command-range-duration').text(
+                            flash && select.val() === 'flashLights' ? node._('mercedes-command.range.duration', flash) : '',
+                        );
+                    }
+                });
+                $('#node-input-vin').on('change', loadCapabilities);
+                $('#node-input-account').on('change', loadCapabilities);
+                updateRows();
+                loadCapabilities();
+
+                $('#node-input-vin-lookup').on('click', function () {
+                    const button = $(this);
+                    const account = $('#node-input-account').val();
+                    if (!account || account === '_ADD_') {
+                        RED.notify(node._('mercedes-command.editor.select-account'), 'warning');
+                        return;
+                    }
+                    button.addClass('disabled');
+                    $.getJSON('mercedes/accounts/' + encodeURIComponent(account) + '/vehicles')
+                        .done(function (vehicles) {
+                            if (!vehicles.length) {
+                                RED.notify(node._('mercedes-command.editor.no-vehicles'), 'warning');
+                                return;
+                            }
+                            const source = vehicles.map(function (vehicle) {
+                                let label = vehicle.vin;
+                                if (vehicle.model) label += ' – ' + vehicle.model;
+                                if (vehicle.licensePlate) label += ' (' + vehicle.licensePlate + ')';
+                                return { value: vehicle.vin, label: label };
+                            });
+                            $('#node-input-vin')
+                                .autocomplete({
+                                    source: source,
+                                    minLength: 0,
+                                    select: function (event, ui) {
+                                        // Nach der Auswahl die Befehle dieses Fahrzeugs laden
+                                        $('#node-input-vin').val(ui.item.value).trigger('change');
+                                        return false;
+                                    },
+                                    close: function () {
+                                        $('#node-input-vin').autocomplete('destroy');
+                                    },
+                                })
+                                .autocomplete('search', '');
+                        })
+                        .fail(function (xhr) {
+                            const key = xhr.status === 404 ? 'deploy-first' : 'lookup-failed';
+                            const detail = xhr.status !== 404 && xhr.responseJSON && xhr.responseJSON.error;
+                            RED.notify(node._('mercedes-command.editor.' + key) + (detail ? ' ' + detail : ''), 'error');
+                        })
+                        .always(function () {
+                            button.removeClass('disabled');
+                        });
+                });
+            },
+            oneditsave: function () {
+                // Dezimalkomma in der Temperatur annehmen
+                const temperature = $('#node-input-temperature');
+                temperature.val(String(temperature.val() || '').trim().replace(',', '.'));
+            },
+        });
+    })();
 </script>
+
+<style>
+    .mercedes-command-unavailable { opacity: 0.5; }
+    .mercedes-command-range { margin-left: 104px; font-size: 0.9em; opacity: 0.75; }
+</style>
 
 <script type="text/html" data-template-name="mercedes-command">
     <div class="form-row">
@@ -119,13 +306,37 @@
     <div class="form-row">
         <label for="node-input-command"><i class="fa fa-sliders"></i> <span data-i18n="mercedes-command.label.command"></span></label>
         <select id="node-input-command" style="width: 70%;">
-            <option value="maxSoc" data-i18n="mercedes-command.command.maxSoc"></option>
-            <option value="chargeProgram" data-i18n="mercedes-command.command.chargeProgram"></option>
-            <option value="preconditioningStart" data-i18n="mercedes-command.command.preconditioningStart"></option>
-            <option value="preconditioningStop" data-i18n="mercedes-command.command.preconditioningStop"></option>
+            <optgroup data-i18n="[label]mercedes-command.group.charging">
+                <option value="maxSoc" data-i18n="mercedes-command.command.maxSoc"></option>
+                <option value="chargeProgram" data-i18n="mercedes-command.command.chargeProgram"></option>
+                <option value="chargingStop" data-i18n="mercedes-command.command.chargingStop"></option>
+                <option value="batteryConditioningStart" data-i18n="mercedes-command.command.batteryConditioningStart"></option>
+                <option value="batteryConditioningStop" data-i18n="mercedes-command.command.batteryConditioningStop"></option>
+            </optgroup>
+            <optgroup data-i18n="[label]mercedes-command.group.climate">
+                <option value="preconditioningStart" data-i18n="mercedes-command.command.preconditioningStart"></option>
+                <option value="preconditioningStop" data-i18n="mercedes-command.command.preconditioningStop"></option>
+                <option value="temperature" data-i18n="mercedes-command.command.temperature"></option>
+                <option value="preconditioningSeats" data-i18n="mercedes-command.command.preconditioningSeats"></option>
+                <option value="departureTime" data-i18n="mercedes-command.command.departureTime"></option>
+            </optgroup>
+            <optgroup data-i18n="[label]mercedes-command.group.closing">
+                <option value="lock" data-i18n="mercedes-command.command.lock"></option>
+                <option value="windowsClose" data-i18n="mercedes-command.command.windowsClose"></option>
+                <option value="sunroofClose" data-i18n="mercedes-command.command.sunroofClose"></option>
+            </optgroup>
+            <optgroup data-i18n="[label]mercedes-command.group.alarm">
+                <option value="flashLights" data-i18n="mercedes-command.command.flashLights"></option>
+                <option value="alarmStart" data-i18n="mercedes-command.command.alarmStart"></option>
+                <option value="alarmStop" data-i18n="mercedes-command.command.alarmStop"></option>
+                <option value="interiorProtection" data-i18n="mercedes-command.command.interiorProtection"></option>
+                <option value="towProtection" data-i18n="mercedes-command.command.towProtection"></option>
+            </optgroup>
             <option value="msg" data-i18n="mercedes-command.command.msg"></option>
         </select>
     </div>
+    <div class="form-tips" id="mercedes-command-capabilities" style="margin-bottom: 12px;"></div>
+
     <div class="form-row mercedes-command-row-program">
         <label for="node-input-program"><i class="fa fa-list"></i> <span data-i18n="mercedes-command.label.program"></span></label>
         <select id="node-input-program" style="width: 70%;">
@@ -138,10 +349,96 @@
     <div class="form-row mercedes-command-row-maxSoc">
         <label for="node-input-maxSoc"><i class="fa fa-battery-three-quarters"></i> <span data-i18n="mercedes-command.label.max-soc"></span></label>
         <input type="text" id="node-input-maxSoc" style="width: 70%;">
+        <div class="mercedes-command-range" id="mercedes-command-range-maxSoc"></div>
     </div>
+    <div class="form-row mercedes-command-row-autoUnlock">
+        <label for="node-input-autoUnlock"><i class="fa fa-unlock-alt"></i> <span data-i18n="mercedes-command.label.auto-unlock"></span></label>
+        <select id="node-input-autoUnlock" style="width: 70%;">
+            <option value="" data-i18n="mercedes-command.choice.keep"></option>
+            <option value="true" data-i18n="mercedes-command.choice.auto-unlock-on"></option>
+            <option value="false" data-i18n="mercedes-command.choice.auto-unlock-off"></option>
+        </select>
+    </div>
+    <div class="form-row mercedes-command-row-temperature">
+        <label for="node-input-temperature"><i class="fa fa-thermometer-half"></i> <span data-i18n="mercedes-command.label.temperature"></span></label>
+        <input type="text" id="node-input-temperature" style="width: 70%;" data-i18n="[placeholder]mercedes-command.placeholder.temperature">
+        <div class="mercedes-command-range" id="mercedes-command-range-temperature"></div>
+    </div>
+    <div class="form-row mercedes-command-row-zone">
+        <label for="node-input-zone"><i class="fa fa-th-large"></i> <span data-i18n="mercedes-command.label.zone"></span></label>
+        <select id="node-input-zone" style="width: 70%;">
+            <option value="" data-i18n="mercedes-command.zone.front"></option>
+            <option value="frontLeft" data-i18n="mercedes-command.zone.frontLeft"></option>
+            <option value="frontCenter" data-i18n="mercedes-command.zone.frontCenter"></option>
+            <option value="frontRight" data-i18n="mercedes-command.zone.frontRight"></option>
+            <option value="rearLeft" data-i18n="mercedes-command.zone.rearLeft"></option>
+            <option value="rearCenter" data-i18n="mercedes-command.zone.rearCenter"></option>
+            <option value="rearRight" data-i18n="mercedes-command.zone.rearRight"></option>
+            <option value="rear2Left" data-i18n="mercedes-command.zone.rear2Left"></option>
+            <option value="rear2Center" data-i18n="mercedes-command.zone.rear2Center"></option>
+            <option value="rear2Right" data-i18n="mercedes-command.zone.rear2Right"></option>
+        </select>
+    </div>
+    <div class="form-row mercedes-command-row-seats">
+        <label for="node-input-seatFrontLeft"><i class="fa fa-fire"></i> <span data-i18n="mercedes-command.label.seat-frontLeft"></span></label>
+        <select id="node-input-seatFrontLeft" style="width: 70%;">
+            <option value="" data-i18n="mercedes-command.choice.keep"></option>
+            <option value="true" data-i18n="mercedes-command.choice.seat-on"></option>
+            <option value="false" data-i18n="mercedes-command.choice.seat-off"></option>
+        </select>
+    </div>
+    <div class="form-row mercedes-command-row-seats">
+        <label for="node-input-seatFrontRight"><i class="fa fa-fire"></i> <span data-i18n="mercedes-command.label.seat-frontRight"></span></label>
+        <select id="node-input-seatFrontRight" style="width: 70%;">
+            <option value="" data-i18n="mercedes-command.choice.keep"></option>
+            <option value="true" data-i18n="mercedes-command.choice.seat-on"></option>
+            <option value="false" data-i18n="mercedes-command.choice.seat-off"></option>
+        </select>
+    </div>
+    <div class="form-row mercedes-command-row-seats">
+        <label for="node-input-seatRearLeft"><i class="fa fa-fire"></i> <span data-i18n="mercedes-command.label.seat-rearLeft"></span></label>
+        <select id="node-input-seatRearLeft" style="width: 70%;">
+            <option value="" data-i18n="mercedes-command.choice.keep"></option>
+            <option value="true" data-i18n="mercedes-command.choice.seat-on"></option>
+            <option value="false" data-i18n="mercedes-command.choice.seat-off"></option>
+        </select>
+    </div>
+    <div class="form-row mercedes-command-row-seats">
+        <label for="node-input-seatRearRight"><i class="fa fa-fire"></i> <span data-i18n="mercedes-command.label.seat-rearRight"></span></label>
+        <select id="node-input-seatRearRight" style="width: 70%;">
+            <option value="" data-i18n="mercedes-command.choice.keep"></option>
+            <option value="true" data-i18n="mercedes-command.choice.seat-on"></option>
+            <option value="false" data-i18n="mercedes-command.choice.seat-off"></option>
+        </select>
+        <div class="mercedes-command-range" id="mercedes-command-range-seats"></div>
+    </div>
+    <div class="form-row mercedes-command-row-time">
+        <label for="node-input-time"><i class="fa fa-clock-o"></i> <span data-i18n="mercedes-command.label.time"></span></label>
+        <input type="text" id="node-input-time" style="width: 70%;" data-i18n="[placeholder]mercedes-command.placeholder.time">
+    </div>
+    <div class="form-row mercedes-command-row-duration">
+        <label for="node-input-duration"><i class="fa fa-hourglass-half"></i> <span data-i18n="mercedes-command.label.duration"></span></label>
+        <input type="text" id="node-input-duration" style="width: 70%;">
+        <div class="mercedes-command-range" id="mercedes-command-range-duration"></div>
+    </div>
+    <div class="form-row mercedes-command-row-enabled">
+        <label for="node-input-enabled"><i class="fa fa-toggle-on"></i> <span data-i18n="mercedes-command.label.enabled"></span></label>
+        <select id="node-input-enabled" style="width: 70%;">
+            <option value="" data-i18n="mercedes-command.choice.from-message"></option>
+            <option value="true" data-i18n="mercedes-command.choice.on"></option>
+            <option value="false" data-i18n="mercedes-command.choice.off"></option>
+        </select>
+    </div>
+
     <div class="form-tips mercedes-command-tip mercedes-command-tip-maxSoc" data-i18n="[html]mercedes-command.tip.maxSoc"></div>
     <div class="form-tips mercedes-command-tip mercedes-command-tip-chargeProgram" data-i18n="[html]mercedes-command.tip.chargeProgram"></div>
-    <div class="form-tips mercedes-command-tip mercedes-command-tip-preconditioningStart" data-i18n="[html]mercedes-command.tip.preconditioning"></div>
-    <div class="form-tips mercedes-command-tip mercedes-command-tip-preconditioningStop" data-i18n="[html]mercedes-command.tip.preconditioning"></div>
+    <div class="form-tips mercedes-command-tip mercedes-command-tip-temperature" data-i18n="[html]mercedes-command.tip.temperature"></div>
+    <div class="form-tips mercedes-command-tip mercedes-command-tip-preconditioningSeats" data-i18n="[html]mercedes-command.tip.preconditioningSeats"></div>
+    <div class="form-tips mercedes-command-tip mercedes-command-tip-departureTime" data-i18n="[html]mercedes-command.tip.departureTime"></div>
+    <div class="form-tips mercedes-command-tip mercedes-command-tip-flashLights" data-i18n="[html]mercedes-command.tip.flashLights"></div>
+    <div class="form-tips mercedes-command-tip mercedes-command-tip-alarmStart" data-i18n="[html]mercedes-command.tip.alarmStart"></div>
+    <div class="form-tips mercedes-command-tip mercedes-command-tip-interiorProtection" data-i18n="[html]mercedes-command.tip.protection"></div>
+    <div class="form-tips mercedes-command-tip mercedes-command-tip-towProtection" data-i18n="[html]mercedes-command.tip.protection"></div>
+    <div class="form-tips mercedes-command-tip mercedes-command-tip-none" data-i18n="[html]mercedes-command.tip.none"></div>
     <div class="form-tips mercedes-command-tip mercedes-command-tip-msg" data-i18n="[html]mercedes-command.tip.msg"></div>
 </script>

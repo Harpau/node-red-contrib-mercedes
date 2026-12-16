@@ -177,6 +177,38 @@ module.exports = function (RED) {
       }
     },
   );
+
+  // Befehle, die ein Fahrzeug annimmt, für die Auswahl im Editor des Befehls-Nodes.
+  // Die VIN steht im Rumpf der Anfrage, damit sie in keiner Adresse auftaucht.
+  RED.httpAdmin.post(
+    '/mercedes/accounts/:id/commands',
+    RED.auth.needsPermission('mercedes-account.read'),
+    async (req, res) => {
+      const node = RED.nodes.getNode(req.params.id);
+      if (!node || node.type !== 'mercedes-account') {
+        res.status(404).json({ error: 'not-deployed' });
+        return;
+      }
+      try {
+        const vehicles = await node.getVehicles();
+        let vin = String(req.body?.vin ?? '').trim().toUpperCase();
+        if (!vin) {
+          // Ohne VIN gilt das Fahrzeug des Kontos, sofern es nur eines gibt.
+          if (vehicles.length !== 1) {
+            res.status(400).json({ error: vehicles.length === 0 ? 'no-vehicle' : 'vin-required' });
+            return;
+          }
+          vin = vehicles[0].vin;
+        } else if (!vehicles.some((vehicle) => vehicle.vin === vin)) {
+          res.status(400).json({ error: 'unknown-vin' });
+          return;
+        }
+        res.json({ vin, ...(await node.client.describeCommands(vin)) });
+      } catch (error) {
+        res.status(502).json({ error: error.message });
+      }
+    },
+  );
 };
 
 /** Nur für Tests: ersetzt die Erzeugung des Clients. Ohne Argument gilt wieder der Standard. */

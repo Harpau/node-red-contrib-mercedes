@@ -7,18 +7,52 @@
             "lookup": "Fahrzeuge des Kontos laden",
             "command": "Befehl",
             "program": "Programm",
-            "max-soc": "Ladegrenze"
+            "max-soc": "Ladegrenze",
+            "auto-unlock": "Ladekabel",
+            "temperature": "Temperatur",
+            "zone": "Zone",
+            "time": "Abfahrtszeit",
+            "duration": "Dauer",
+            "enabled": "Schalten",
+            "seat-frontLeft": "Vorn links",
+            "seat-frontRight": "Vorn rechts",
+            "seat-rearLeft": "Hinten links",
+            "seat-rearRight": "Hinten rechts"
         },
         "placeholder": {
             "vin": "leer = einziges Fahrzeug des Kontos",
             "max-soc-message": "in Prozent; leer = msg.payload",
-            "max-soc-keep": "in Prozent; leer = Grenze des Programms beibehalten"
+            "max-soc-keep": "in Prozent; leer = Grenze des Programms beibehalten",
+            "temperature": "in °C; leer = msg.payload",
+            "time": "z. B. 07:30 oder off; leer = msg.payload",
+            "duration-signal": "in Sekunden; leer = 8",
+            "duration-alarm": "in Sekunden; leer = 30"
+        },
+        "group": {
+            "charging": "Laden",
+            "climate": "Klima",
+            "closing": "Verriegeln und Schließen",
+            "alarm": "Signal und Alarmanlage"
         },
         "command": {
             "maxSoc": "Ladegrenze setzen",
             "chargeProgram": "Ladeprogramm wählen",
+            "chargingStop": "Laden stoppen",
+            "batteryConditioningStart": "Batterie vorkonditionieren",
+            "batteryConditioningStop": "Batterie-Vorkonditionierung beenden",
             "preconditioningStart": "Vorklimatisierung starten",
             "preconditioningStop": "Vorklimatisierung stoppen",
+            "temperature": "Temperatur setzen",
+            "preconditioningSeats": "Sitzheizung der Vorklimatisierung",
+            "departureTime": "Abfahrtszeit einstellen",
+            "lock": "Verriegeln",
+            "windowsClose": "Fenster schließen",
+            "sunroofClose": "Schiebedach schließen",
+            "flashLights": "Lichtsignal geben",
+            "alarmStart": "Alarm auslösen",
+            "alarmStop": "Alarm stoppen",
+            "interiorProtection": "Innenraumschutz schalten",
+            "towProtection": "Abschleppschutz schalten",
             "msg": "aus msg.command"
         },
         "program": {
@@ -28,11 +62,57 @@
             "HOME": "Zuhause (HOME)",
             "WORK": "Arbeit (WORK)"
         },
+        "choice": {
+            "keep": "unverändert lassen",
+            "auto-unlock-on": "nach dem Laden automatisch entriegeln",
+            "auto-unlock-off": "nach dem Laden verriegelt lassen",
+            "from-message": "aus msg.payload",
+            "on": "einschalten",
+            "off": "ausschalten",
+            "seat-on": "Sitzheizung an",
+            "seat-off": "Sitzheizung aus"
+        },
+        "zone": {
+            "front": "alle vorderen Zonen",
+            "frontLeft": "vorn links",
+            "frontCenter": "vorn Mitte",
+            "frontRight": "vorn rechts",
+            "rearLeft": "hinten links",
+            "rearCenter": "hinten Mitte",
+            "rearRight": "hinten rechts",
+            "rear2Left": "dritte Reihe links",
+            "rear2Center": "dritte Reihe Mitte",
+            "rear2Right": "dritte Reihe rechts"
+        },
+        "range": {
+            "max-soc": "Das Fahrzeug nimmt __min__ bis __max__ % in Schritten von __step__ an.",
+            "temperature": "Das Fahrzeug nimmt __min__ bis __max__ °C an.",
+            "duration": "Das Fahrzeug nimmt höchstens __maxSeconds__ Sekunden an.",
+            "seats-driver-or-all": "Das Fahrzeug nimmt nur zwei Einstellungen an: nur den Fahrersitz oder alle Sitze."
+        },
+        "capabilities": {
+            "loading": "Frage ab, welche Befehle das Fahrzeug annimmt …",
+            "filtered": "Das Fahrzeug nimmt __count__ der __total__ Befehle an. Nur diese stehen zur Auswahl.",
+            "deploy-first": "Alle Befehle stehen zur Auswahl. Sobald das Konto übernommen (deployt) ist, zeigt der Dialog nur die Befehle, die das Fahrzeug annimmt.",
+            "vin-required": "Alle Befehle stehen zur Auswahl. Das Konto hat mehrere Fahrzeuge; mit einer eingetragenen VIN zeigt der Dialog nur die Befehle dieses Fahrzeugs.",
+            "unknown-vin": "Alle Befehle stehen zur Auswahl. Diese VIN gehört nicht zum gewählten Konto.",
+            "no-vehicle": "Alle Befehle stehen zur Auswahl. Dem Konto ist kein Fahrzeug zugeordnet.",
+            "no-account": "Alle Befehle stehen zur Auswahl. Mit einem gewählten Konto zeigt der Dialog nur die Befehle, die das Fahrzeug annimmt.",
+            "vin-incomplete": "Alle Befehle stehen zur Auswahl. Die VIN ist unvollständig.",
+            "failed": "Alle Befehle stehen zur Auswahl. Die Abfrage beim Fahrzeug ist fehlgeschlagen: __error__",
+            "unsupported": "(vom Fahrzeug nicht unterstützt)"
+        },
         "tip": {
             "maxSoc": "Setzt die Ladegrenze des gewählten Ladeprogramms. Welche Werte das Fahrzeug annimmt, hängt vom Modell ab, meist 50 bis 100 % in Zehnerschritten.",
             "chargeProgram": "Stellt das Fahrzeug auf ein Ladeprogramm um. Ohne Ladegrenze bleibt die bisherige Grenze dieses Programms erhalten.",
-            "preconditioning": "Dieser Befehl braucht keine weiteren Angaben.",
-            "msg": "<code>msg.command</code> nennt den Befehl: <code>maxSoc</code>, <code>chargeProgram</code>, <code>preconditioningStart</code> oder <code>preconditioningStop</code>. Der Wert steht in <code>msg.payload</code>."
+            "temperature": "Setzt die Zieltemperatur der Klimatisierung. Ohne Zone gilt der Wert für alle vorderen Zonen. <code>msg.payload</code> kann eine Zahl sein oder Zonen nennen, etwa <code>{\"frontLeft\": 21, \"rearCenter\": 20}</code>.",
+            "preconditioningSeats": "Legt fest, welche Sitze bei der Vorklimatisierung beheizt werden. Unveränderte Sitze können aus <code>msg.payload</code> kommen, etwa <code>{\"frontLeft\": true, \"rearLeft\": false}</code>.",
+            "departureTime": "Stellt eine einmalige Abfahrtszeit ein, zu der das Fahrzeug vorklimatisiert ist. <code>off</code> schaltet sie ab.",
+            "flashLights": "Schaltet für einige Sekunden das Licht ein, um das Fahrzeug zu finden. Die Dauer kann auch als <code>msg.payload.duration</code> kommen.",
+            "alarmStart": "Löst den Alarm der Alarmanlage aus. Die Dauer kann auch als <code>msg.payload.duration</code> kommen.",
+            "protection": "Schaltet diesen Schutz der Alarmanlage ein oder aus. Aus der Nachricht gilt <code>msg.payload</code> mit <code>true</code> oder <code>false</code>.",
+            "none": "Dieser Befehl braucht keine weiteren Angaben.",
+            "msg": "<code>msg.command</code> nennt den Befehl, zum Beispiel <code>maxSoc</code>, <code>lock</code> oder <code>temperature</code>; alle Namen stehen in der Hilfe. Der Wert steht in <code>msg.payload</code>."
         },
         "status": {
             "no-account": "kein Konto",
