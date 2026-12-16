@@ -6,7 +6,8 @@
             "vin": "VIN",
             "lookup": "Fahrzeuge des Kontos laden",
             "output": "Ausgabe",
-            "attributes": "Alle Attribute als msg.attributes mitsenden"
+            "attributes": "Alle Attribute als msg.attributes mitsenden",
+            "position": "Standort des Fahrzeugs ausgeben"
         },
         "placeholder": {
             "vin": "leer = alle Fahrzeuge des Kontos"

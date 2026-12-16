@@ -299,6 +299,99 @@ test('mit VIN verarbeitet der Node nur dieses Fahrzeug, ohne VIN alle', async (t
   assert.deepEqual(allMessages.map((msg) => msg.topic).sort(), [VIN, OTHER_VIN]);
 });
 
+test('eine geöffnete Tür löst eine Nachricht aus und steht in changed', async (t) => {
+  const { server, messages } = await setup(t, { flow: baseFlow() });
+  await connected(server);
+
+  // CLOSED ist der erste Enum-Wert und fehlt deshalb als Wert.
+  const closed = { metadata: meta };
+  server.connections[0].send(
+    statusUpdate(
+      VIN,
+      {
+        soc: { value: 78, metadata: meta },
+        doorlockstatusvehicle: { value: 'DOORLOCKSTATUSVEHICLE_EXTERNAL_LOCKED', metadata: meta },
+        doorstatusfrontleft: closed,
+        doorstatusfrontright: closed,
+        doorstatusrearleft: closed,
+        doorstatusrearright: closed,
+        door_status_overall: { value: 'DOOR_STATUS_OVERALL_ALL_DOORS_CLOSED', metadata: meta },
+      },
+      true,
+    ),
+  );
+  await waitFor(() => messages.length === 1, { label: 'erste Nachricht' });
+  assert.equal(messages[0].payload.locked, true);
+  assert.equal(messages[0].payload.doorsClosed, true);
+  assert.deepEqual(messages[0].payload.doors, {
+    frontLeft: 'CLOSED',
+    frontRight: 'CLOSED',
+    rearLeft: 'CLOSED',
+    rearRight: 'CLOSED',
+  });
+  // Ohne eingeschalteten Standort gibt es das Feld nicht, auch nicht in changed.
+  assert.equal('position' in messages[0].payload, false);
+  assert.ok(!messages[0].changed.includes('position'));
+
+  // Dieselben Werte noch einmal: Die Türen sind ein Objekt und gelten trotzdem als unverändert.
+  server.connections[0].send(statusUpdate(VIN, { doorstatusfrontleft: closed }));
+  await pause(80);
+  assert.equal(messages.length, 1);
+
+  // Tür vorn links geöffnet, Fahrzeug entriegelt (jeweils die ersten Enum-Werte)
+  server.connections[0].send(
+    statusUpdate(VIN, {
+      doorstatusfrontleft: { value: 'DOORSTATUS_OPEN', metadata: meta },
+      door_status_overall: { metadata: meta },
+      doorlockstatusvehicle: { metadata: meta },
+    }),
+  );
+  await waitFor(() => messages.length === 2, { label: 'Nachricht zur geöffneten Tür' });
+  assert.deepEqual(messages[1].changed.sort(), ['doors', 'doorsClosed', 'lockStatus', 'locked', 'secured']);
+  assert.equal(messages[1].payload.doors.frontLeft, 'OPEN');
+  assert.equal(messages[1].payload.doorsClosed, false);
+  assert.equal(messages[1].payload.locked, false);
+  assert.equal(messages[1].payload.secured, false);
+});
+
+test('der Standort wird nur ausgegeben, wenn er im Node eingeschaltet ist', async (t) => {
+  const flow = [
+    ...baseFlow(),
+    { id: 'pos', type: 'mercedes-vehicle', account: 'acc', vin: '', output: 'change', position: true, wires: [['posOut']] },
+    { id: 'posOut', type: 'helper' },
+  ];
+  const { server, messages, vehicle } = await setup(t, { flow });
+  const withPosition = [];
+  helper.getNode('posOut').on('input', (msg) => withPosition.push(msg));
+  await connected(server);
+
+  const position = (latitude) => ({
+    position_lat: { value: latitude, metadata: meta },
+    position_long: { value: 9.25, metadata: meta },
+    position_heading: { value: 180, metadata: meta },
+  });
+  server.connections[0].send(statusUpdate(VIN, { soc: { value: 78, metadata: meta }, ...position(48.5) }, true));
+  await waitFor(() => messages.length === 1 && withPosition.length === 1, { label: 'erste Nachrichten' });
+
+  assert.equal('position' in messages[0].payload, false);
+  assert.deepEqual(withPosition[0].payload.position, { latitude: 48.5, longitude: 9.25, heading: 180 });
+  assert.ok(withPosition[0].changed.includes('position'));
+
+  // Ein neuer Standort löst nur beim Node mit eingeschaltetem Standort eine Nachricht aus.
+  server.connections[0].send(statusUpdate(VIN, position(48.6)));
+  await waitFor(() => withPosition.length === 2, { label: 'Nachricht zum neuen Standort' });
+  assert.deepEqual(withPosition[1].changed, ['position']);
+  await pause(80);
+  assert.equal(messages.length, 1);
+
+  // Dasselbe gilt für Anfragen.
+  helper.getNode('pos').receive({ payload: true });
+  vehicle.receive({ payload: true });
+  await waitFor(() => withPosition.length === 3 && messages.length === 2, { label: 'Antworten auf Anfragen' });
+  assert.equal(withPosition[2].payload.position.latitude, 48.6);
+  assert.equal('position' in messages[1].payload, false);
+});
+
 test('der Editor kann die Fahrzeuge eines Kontos abrufen', async (t) => {
   await setup(t, { flow: baseFlow() });
 

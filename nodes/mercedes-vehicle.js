@@ -14,7 +14,37 @@ const COMPARED_FIELDS = [
   'selectedChargeProgram',
   'odometerKm',
   'ignition',
+  'locked',
+  'lockStatus',
+  'locks',
+  'doorsClosed',
+  'doors',
+  'windowsClosed',
+  'windows',
+  'sunroofClosed',
+  'sunroof',
+  'trunkClosed',
+  'hoodClosed',
+  'parkingBrakeEngaged',
+  'chargeFlapClosed',
+  'secured',
+  'preconditioningActive',
+  'alarmArmed',
+  'alarmActive',
+  'lastAlarm',
+  'lastAlarmReason',
+  'tirePressure',
+  'tireWarning',
+  'warnings',
+  'starterBattery',
+  'awake',
+  'trip',
+  'serviceDays',
+  'position',
 ];
+
+// Einige Felder sind Objekte (Türen, Reifendruck, ...); sie werden nach Inhalt verglichen.
+const sameField = (a, b) => a === b || (typeof a === 'object' && JSON.stringify(a) === JSON.stringify(b));
 
 const OUTPUT_MODES = ['change', 'update', 'request'];
 // Im normalen Betrieb wechselt die Verbindung ständig zwischen diesen Zuständen.
@@ -33,6 +63,8 @@ module.exports = function (RED) {
     const vin = (config.vin || '').trim().toUpperCase();
     const mode = OUTPUT_MODES.includes(config.output) ? config.output : 'change';
     const withAttributes = Boolean(config.attributes);
+    // Der Standort wird nur ausgegeben, wenn er im Node eingeschaltet ist.
+    const withPosition = Boolean(config.position);
 
     if (!account || typeof account.subscribe !== 'function') {
       node.status({ fill: 'red', shape: 'ring', text: RED._('mercedes-vehicle.status.no-account') });
@@ -88,14 +120,17 @@ module.exports = function (RED) {
         connection = info;
         updateStatus();
       },
-      vehicle({ vin: eventVin, ev, state }) {
+      vehicle({ vin: eventVin, ev: summary, state }) {
         if (!matches(eventVin)) return;
+        const ev = withPosition ? account.client.getEvState(eventVin, { position: true }) : summary;
         latest = ev;
         updateStatus();
         if (mode === 'request') return;
 
         const previous = lastSent.get(eventVin);
-        const changed = COMPARED_FIELDS.filter((field) => !previous || previous[field] !== ev[field]);
+        const changed = COMPARED_FIELDS.filter((field) =>
+          previous ? !sameField(previous[field], ev[field]) : ev[field] !== undefined,
+        );
         if (mode === 'change' && changed.length === 0) return;
         lastSent.set(eventVin, ev);
         node.send(fill({ changed }, ev, state));
@@ -112,7 +147,7 @@ module.exports = function (RED) {
       // Kopien entstehen vor dem Befüllen, damit keine das Topic einer anderen erbt.
       const outputs = states.map((state, index) => (index === 0 ? msg : RED.util.cloneMessage(msg)));
       states.forEach((state, index) => {
-        send(fill(outputs[index], account.client.getEvState(state.vin), state));
+        send(fill(outputs[index], account.client.getEvState(state.vin, { position: withPosition }), state));
       });
       done();
     });

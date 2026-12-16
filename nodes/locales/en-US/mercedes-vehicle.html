@@ -1,5 +1,5 @@
 <script type="text/html" data-help-name="mercedes-vehicle">
-    <p>Outputs the state of a Mercedes-Benz electric vehicle: state of charge, charge limit, range and charging data.</p>
+    <p>Outputs the state of a Mercedes-Benz electric vehicle: state of charge, charge limit, range and charging data, plus locks, doors, windows, tyre pressure and further values.</p>
     <h3>Inputs</h3>
     <p>Any message makes the node output the current state. Its properties are kept; <code>msg.payload</code> is replaced.</p>
     <h3>Outputs</h3>
@@ -31,8 +31,42 @@
         <dt>lastUpdate <span class="property-type">string</span></dt><dd>time the last message was received</dd>
         <dt>vin <span class="property-type">string</span></dt><dd>the vehicle identification number</dd>
     </dl>
+    <h3>Locks and openings</h3>
+    <dl class="message-properties">
+        <dt>locked <span class="property-type">boolean</span></dt><dd><code>true</code> if the vehicle is locked from outside or inside</dd>
+        <dt>lockStatus <span class="property-type">string</span></dt><dd><code>UNLOCKED</code>, <code>INTERNAL_LOCKED</code>, <code>EXTERNAL_LOCKED</code> or <code>SELECTIVE_UNLOCKED</code></dd>
+        <dt>locks <span class="property-type">object</span></dt><dd>lock state of each door (<code>frontLeft</code>, <code>frontRight</code>, <code>rearLeft</code>, <code>rearRight</code>), the boot (<code>trunk</code>) and the fuel or charge flap (<code>chargeFlap</code>): <code>LOCKED</code> or <code>UNLOCKED</code></dd>
+        <dt>doorsClosed <span class="property-type">boolean</span></dt><dd><code>true</code> if all doors are closed</dd>
+        <dt>doors <span class="property-type">object</span></dt><dd>state of each door: <code>OPEN</code> or <code>CLOSED</code></dd>
+        <dt>windowsClosed <span class="property-type">boolean</span></dt><dd><code>true</code> if all windows are closed</dd>
+        <dt>windows <span class="property-type">object</span></dt><dd>state of each window, e.g. <code>COMPLETELY_CLOSED</code>, <code>COMPLETELY_OPENED</code>, <code>AIRING_POSITION</code>, <code>INTERMEDIATE</code></dd>
+        <dt>sunroofClosed <span class="property-type">boolean</span></dt><dd><code>true</code> if the sunroof is closed</dd>
+        <dt>sunroof <span class="property-type">string</span></dt><dd>state of the sunroof, e.g. <code>CLOSED</code>, <code>COMPLETE_OPEN</code>, <code>LIFTING_OPEN</code></dd>
+        <dt>trunkClosed <span class="property-type">boolean</span></dt><dd><code>true</code> if the boot is closed</dd>
+        <dt>hoodClosed <span class="property-type">boolean</span></dt><dd><code>true</code> if the bonnet is closed</dd>
+        <dt>parkingBrakeEngaged <span class="property-type">boolean</span></dt><dd><code>true</code> if the parking brake is engaged</dd>
+        <dt>chargeFlapClosed <span class="property-type">boolean</span></dt><dd><code>true</code> if the charge flap is closed</dd>
+        <dt>secured <span class="property-type">boolean</span></dt><dd><code>true</code> if the vehicle is locked and doors, windows and boot are closed. Sunroof and bonnet count as well if the vehicle reports them.</dd>
+    </dl>
+    <h3>Further values</h3>
+    <dl class="message-properties">
+        <dt>preconditioningActive <span class="property-type">boolean</span></dt><dd><code>true</code> while preconditioning is running</dd>
+        <dt>alarmArmed <span class="property-type">boolean</span></dt><dd><code>true</code> if the alarm system is armed</dd>
+        <dt>alarmActive <span class="property-type">boolean</span></dt><dd><code>true</code> while an alarm is triggered</dd>
+        <dt>lastAlarm <span class="property-type">string</span></dt><dd>time of the last alarm as an ISO timestamp</dd>
+        <dt>lastAlarmReason <span class="property-type">string</span></dt><dd>cause of the last alarm, e.g. <code>DOOR_REAR_LEFT</code></dd>
+        <dt>tirePressure <span class="property-type">object</span></dt><dd>tyre pressure in bar per tyre (<code>frontLeft</code>, <code>frontRight</code>, <code>rearLeft</code>, <code>rearRight</code>)</dd>
+        <dt>tireWarning <span class="property-type">boolean</span></dt><dd><code>true</code> if a tyre warning is present</dd>
+        <dt>warnings <span class="property-type">object</span></dt><dd><code>brakeFluid</code>, <code>brakeLiningWear</code> and <code>washWater</code>: each <code>true</code> if the warning is present</dd>
+        <dt>starterBattery <span class="property-type">string</span></dt><dd>state of the starter battery: <code>GREEN</code>, <code>YELLOW</code> or <code>RED</code></dd>
+        <dt>awake <span class="property-type">boolean</span></dt><dd><code>true</code> while the vehicle keeps a data connection; <code>false</code> while it sleeps</dd>
+        <dt>trip <span class="property-type">object</span></dt><dd>trip data since start (<code>sinceStart</code>) and since reset (<code>sinceReset</code>): <code>distanceKm</code>, <code>drivenMinutes</code>, <code>averageSpeedKmh</code>, <code>consumptionKwhPer100Km</code></dd>
+        <dt>serviceDays <span class="property-type">number</span></dt><dd>days until the next service</dd>
+        <dt class="optional">position <span class="property-type">object</span></dt><dd>position with <code>latitude</code>, <code>longitude</code> and <code>heading</code>. Only if enabled.</dd>
+    </dl>
     <h3>Details</h3>
     <p>With the VIN left empty, the node handles all vehicles of the account and sends one message per vehicle. The search button loads the vehicles of a deployed account.</p>
     <p><b>Output</b> controls when the node sends by itself: when one of the values changes (time stamps and the remaining minutes do not count), on every update from the vehicle, or never. A request by an incoming message works in every mode. If no data has arrived yet, the request ends with an error that a Catch node can handle.</p>
+    <p>The position is part of the vehicle state only if it is enabled in the node. Every change of position then triggers a message as well.</p>
     <p>The node status shows state of charge and range, plus the charging power while charging.</p>
 </script>

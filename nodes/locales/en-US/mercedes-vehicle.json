@@ -6,7 +6,8 @@
             "vin": "VIN",
             "lookup": "Load the vehicles of the account",
             "output": "Output",
-            "attributes": "Add all attributes as msg.attributes"
+            "attributes": "Add all attributes as msg.attributes",
+            "position": "Include the vehicle position"
         },
         "placeholder": {
             "vin": "empty = all vehicles of the account"

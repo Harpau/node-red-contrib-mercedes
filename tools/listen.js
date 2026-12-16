@@ -27,6 +27,18 @@ function describe(ev) {
     const time = new Date(ev.endOfCharge).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' });
     parts.push(`Ladeende ${time} (noch ${ev.minutesRemaining} min)`);
   }
+  if (ev.locked !== null) parts.push(ev.locked ? 'verriegelt' : 'entriegelt');
+  const open = [
+    ['Türen', ev.doorsClosed],
+    ['Fenster', ev.windowsClosed],
+    ['Schiebedach', ev.sunroofClosed],
+    ['Kofferraum', ev.trunkClosed],
+    ['Motorhaube', ev.hoodClosed],
+  ]
+    .filter(([, closed]) => closed === false)
+    .map(([name]) => name);
+  if (open.length > 0) parts.push(`offen: ${open.join(', ')}`);
+  else if (ev.secured) parts.push('alles zu');
   return parts.join(', ');
 }
 

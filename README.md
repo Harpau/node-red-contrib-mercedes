@@ -1,7 +1,8 @@
 # @compeso/node-red-contrib-mercedes
 
 Node-RED-Nodes für Mercedes-Benz-Elektrofahrzeuge: Ladestand, Ladegrenze, Reichweite und
-Ladedaten über die Schnittstelle der Mercedes-Benz-App. Das Protokoll ist aus
+Ladedaten, dazu Verriegelung, Türen, Fenster und weitere Fahrzeugwerte, über die
+Schnittstelle der Mercedes-Benz-App. Das Protokoll ist aus
 [ReneNulschDE/mbapi2020](https://github.com/ReneNulschDE/mbapi2020) nach Node.js portiert.
 
 **Stand:** Die Nodes lesen Fahrzeugdaten aus und senden vier Befehle: Ladegrenze setzen,
@@ -54,7 +55,8 @@ Für die Entwicklung lässt sich ein lokaler Checkout einbinden:
 - **mercedes fahrzeug**: gibt den Fahrzeugzustand als `msg.payload` aus, wahlweise bei
   jeder Änderung eines Werts, bei jedem Update des Fahrzeugs oder nur auf Anfrage durch
   eine eingehende Nachricht. Ohne VIN verarbeitet der Node alle Fahrzeuge des Kontos.
-  Der Status unter dem Node zeigt Ladestand und Reichweite.
+  Der Status unter dem Node zeigt Ladestand und Reichweite. Der Standort des Fahrzeugs
+  gehört nur dann zur Ausgabe, wenn er im Node eingeschaltet ist.
 
 - **mercedes befehl**: sendet bei jeder eingehenden Nachricht einen Befehl an das
   Fahrzeug und gibt das Ergebnis aus, sobald das Fahrzeug ihn bestätigt hat. Der Wert
@@ -178,6 +180,41 @@ wichtigsten Werte; was das Fahrzeug nicht oder nicht gültig meldet, ist `null`.
 | `dataTimestamp` | Zeitpunkt des jüngsten Werts vom Fahrzeug |
 | `lastUpdate` | Zeitpunkt der letzten empfangenen Nachricht |
 
+Verriegelung und Öffnungen gibt es als Ja/Nein-Werte für Abfragen in Flows und zusätzlich
+einzeln je Tür und Fenster mit den Zustandsnamen des Fahrzeugs:
+
+| Feld | Bedeutung |
+|---|---|
+| `locked` | `true`, wenn das Fahrzeug von außen oder innen verriegelt ist |
+| `lockStatus` | `UNLOCKED`, `INTERNAL_LOCKED`, `EXTERNAL_LOCKED` oder `SELECTIVE_UNLOCKED` |
+| `locks` | Verriegelung je Tür (`frontLeft`, `frontRight`, `rearLeft`, `rearRight`), des Kofferraums (`trunk`) und der Tank- oder Ladeklappe (`chargeFlap`): `LOCKED` oder `UNLOCKED` |
+| `doorsClosed`, `doors` | alle Türen geschlossen; Zustand je Tür: `OPEN` oder `CLOSED` |
+| `windowsClosed`, `windows` | alle Fenster geschlossen; Zustand je Fenster, z. B. `COMPLETELY_CLOSED`, `COMPLETELY_OPENED`, `AIRING_POSITION` |
+| `sunroofClosed`, `sunroof` | Schiebedach geschlossen; sein Zustand, z. B. `CLOSED`, `COMPLETE_OPEN`, `LIFTING_OPEN` |
+| `trunkClosed`, `hoodClosed` | Kofferraum und Motorhaube geschlossen |
+| `parkingBrakeEngaged` | `true`, wenn die Feststellbremse angezogen ist |
+| `chargeFlapClosed` | `true`, wenn die Ladeklappe geschlossen ist |
+| `secured` | `true`, wenn das Fahrzeug verriegelt ist und Türen, Fenster und Kofferraum geschlossen sind; Schiebedach und Motorhaube zählen mit, sofern das Fahrzeug sie meldet |
+
+Weitere Werte:
+
+| Feld | Bedeutung |
+|---|---|
+| `preconditioningActive` | `true`, während die Vorklimatisierung läuft |
+| `alarmArmed`, `alarmActive` | Alarmanlage scharf; Alarm gerade ausgelöst |
+| `lastAlarm`, `lastAlarmReason` | Zeitpunkt und Auslöser des letzten Alarms, z. B. `DOOR_REAR_LEFT` |
+| `tirePressure` | Reifendruck in bar je Reifen (`frontLeft`, `frontRight`, `rearLeft`, `rearRight`) |
+| `tireWarning` | `true`, wenn eine Reifenwarnung anliegt |
+| `warnings` | `brakeFluid`, `brakeLiningWear` und `washWater`: jeweils `true`, wenn die Warnung anliegt |
+| `starterBattery` | Zustand der Starterbatterie: `GREEN`, `YELLOW` oder `RED` |
+| `awake` | `true`, solange das Fahrzeug eine Datenverbindung hält; `false` im Ruhezustand |
+| `trip` | Fahrtdaten seit Start (`sinceStart`) und seit dem Zurücksetzen (`sinceReset`): `distanceKm`, `drivenMinutes`, `averageSpeedKmh`, `consumptionKwhPer100Km` |
+| `serviceDays` | Tage bis zum nächsten Service |
+| `position` | Standort mit `latitude`, `longitude` und `heading`; nur auf Wunsch, siehe unten |
+
+Der Standort ist standardmäßig nicht enthalten. Im Fahrzeug-Node schaltet ihn die Option
+„Standort des Fahrzeugs ausgeben" ein, in der Bibliothek `client.getEvState(vin, { position: true })`.
+
 Außerdem liefert das Ereignis `state` (alle Attribute, abrufbar mit `state.get('odo')`
 oder `state.value('odo')`), `changedKeys` (geänderte Attribute) und `fullUpdate`.
 `client.getEvState(vin)` gibt den aktuellen Stand jederzeit zurück.
@@ -229,6 +266,7 @@ Ladeleistung und Ladeende fehlen dort.
 | [lib/socket.js](lib/socket.js) | WebSocket: Dekodierung, Bestätigungen, Wiederverbindung, Sperren |
 | [lib/proto.js](lib/proto.js) | Protobuf-Schema und Bestätigungsregeln |
 | [lib/vehicle-state.js](lib/vehicle-state.js) | Zusammenführen der Updates, einheitlicher Fahrzeugzustand |
+| [lib/vehicle-details.js](lib/vehicle-details.js) | Verriegelung, Türen, Fenster, Reifen, Warnungen und Fahrtdaten für den Fahrzeugzustand |
 | [lib/commands.js](lib/commands.js) | Befehle an das Fahrzeug, Prüfung gegen dessen Fähigkeiten, Auswertung der Bestätigung |
 | [lib/client.js](lib/client.js) | `MercedesClient`, der Einstiegspunkt |
 | [nodes/mercedes-account.js](nodes/mercedes-account.js) | Konfigurations-Node: Konto, gemeinsame Verbindung, Token-Ablage |
@@ -258,7 +296,10 @@ Die Tests laufen ohne Netzwerkzugriff: Login und REST gegen einen nachgebildeten
 der WebSocket gegen einen lokalen Test-Server, die Nodes in der Node-RED-Laufzeit. Die Testdaten für den Fahrzeugzustand
 folgen der Form echter Mitschnitte (geparktes Fahrzeug, Laden an Wechselstrom, Zustand nach
 Ladeende). Laden an Gleichstrom und der vorhergesagte Endzeitpunkt neuerer Modelle sind
-bisher nur anhand des Schemas und der Logik von mbapi2020 nachgebildet.
+bisher nur anhand des Schemas und der Logik von mbapi2020 nachgebildet. Dasselbe gilt für
+Verriegelung, Türen, Fenster und die weiteren Werte im älteren Datenformat sowie für
+geöffnete Türen und Fenster; mit echten Daten geprüft ist hier der verriegelte,
+geschlossene Zustand.
 
 ## Lizenz und Herkunft
 

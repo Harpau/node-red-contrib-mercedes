@@ -73,6 +73,25 @@ function stateFrom(...updates) {
 
 const summarize = (state) => summarizeEv(state, { now: NOW, timeZone: TZ });
 
+// Lade- und Grunddaten des Zustands; die weiteren Werte prüft vehicle-details.test.js.
+const BASE_FIELDS = [
+  'vin',
+  'soc',
+  'maxSoc',
+  'rangeKm',
+  'chargingActive',
+  'chargingStatus',
+  'chargingPowerKw',
+  'endOfCharge',
+  'minutesRemaining',
+  'pluggedIn',
+  'selectedChargeProgram',
+  'odometerKm',
+  'ignition',
+  'dataTimestamp',
+];
+const baseFields = (ev) => Object.fromEntries(BASE_FIELDS.map((key) => [key, ev[key]]));
+
 /** Schickt ein Update im alten Format durch die echte Kodierung, wie es vom Server käme. */
 function vepUpdate(update) {
   const data = Buffer.from(
@@ -93,7 +112,7 @@ test('geparktes Fahrzeug ohne Kabel (neues Format)', () => {
   const state = stateFrom(idleStatusUpdate());
   const { lastUpdate, ...ev } = summarize(state);
 
-  assert.deepEqual(ev, {
+  assert.deepEqual(baseFields(ev), {
     vin: VIN,
     soc: 78,
     // Nicht direkt gemeldet, sondern aus dem gewählten Ladeprogramm (DEFAULT).
@@ -393,7 +412,7 @@ test('altes Format: Zahlen werden zu Enum-Namen, Meilen zu Kilometern', () => {
     displayValue: '64',
   });
   assert.equal(state.get('maxSoc').status, 'NOT_AVAILABLE');
-  assert.deepEqual(ev, {
+  assert.deepEqual(baseFields(ev), {
     vin: VIN,
     soc: 64,
     maxSoc: 90,

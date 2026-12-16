@@ -1,5 +1,5 @@
 <script type="text/html" data-help-name="mercedes-vehicle">
-    <p>Gibt den Zustand eines Mercedes-Benz-Elektrofahrzeugs aus: Ladestand, Ladegrenze, Reichweite und Ladedaten.</p>
+    <p>Gibt den Zustand eines Mercedes-Benz-Elektrofahrzeugs aus: Ladestand, Ladegrenze, Reichweite und Ladedaten, dazu Verriegelung, Türen, Fenster, Reifendruck und weitere Werte.</p>
     <h3>Eingang</h3>
     <p>Jede Nachricht veranlasst den Node, den aktuellen Zustand auszugeben. Ihre Eigenschaften bleiben erhalten; <code>msg.payload</code> wird ersetzt.</p>
     <h3>Ausgang</h3>
@@ -31,8 +31,42 @@
         <dt>lastUpdate <span class="property-type">string</span></dt><dd>Zeitpunkt der letzten empfangenen Nachricht</dd>
         <dt>vin <span class="property-type">string</span></dt><dd>die Fahrzeug-Identifizierungsnummer</dd>
     </dl>
+    <h3>Verriegelung und Öffnungen</h3>
+    <dl class="message-properties">
+        <dt>locked <span class="property-type">boolean</span></dt><dd><code>true</code>, wenn das Fahrzeug von außen oder innen verriegelt ist</dd>
+        <dt>lockStatus <span class="property-type">string</span></dt><dd><code>UNLOCKED</code>, <code>INTERNAL_LOCKED</code>, <code>EXTERNAL_LOCKED</code> oder <code>SELECTIVE_UNLOCKED</code></dd>
+        <dt>locks <span class="property-type">object</span></dt><dd>Verriegelung je Tür (<code>frontLeft</code>, <code>frontRight</code>, <code>rearLeft</code>, <code>rearRight</code>), des Kofferraums (<code>trunk</code>) und der Tank- oder Ladeklappe (<code>chargeFlap</code>): <code>LOCKED</code> oder <code>UNLOCKED</code></dd>
+        <dt>doorsClosed <span class="property-type">boolean</span></dt><dd><code>true</code>, wenn alle Türen geschlossen sind</dd>
+        <dt>doors <span class="property-type">object</span></dt><dd>Zustand je Tür: <code>OPEN</code> oder <code>CLOSED</code></dd>
+        <dt>windowsClosed <span class="property-type">boolean</span></dt><dd><code>true</code>, wenn alle Fenster geschlossen sind</dd>
+        <dt>windows <span class="property-type">object</span></dt><dd>Zustand je Fenster, z. B. <code>COMPLETELY_CLOSED</code>, <code>COMPLETELY_OPENED</code>, <code>AIRING_POSITION</code>, <code>INTERMEDIATE</code></dd>
+        <dt>sunroofClosed <span class="property-type">boolean</span></dt><dd><code>true</code>, wenn das Schiebedach geschlossen ist</dd>
+        <dt>sunroof <span class="property-type">string</span></dt><dd>Zustand des Schiebedachs, z. B. <code>CLOSED</code>, <code>COMPLETE_OPEN</code>, <code>LIFTING_OPEN</code></dd>
+        <dt>trunkClosed <span class="property-type">boolean</span></dt><dd><code>true</code>, wenn der Kofferraum geschlossen ist</dd>
+        <dt>hoodClosed <span class="property-type">boolean</span></dt><dd><code>true</code>, wenn die Motorhaube geschlossen ist</dd>
+        <dt>parkingBrakeEngaged <span class="property-type">boolean</span></dt><dd><code>true</code>, wenn die Feststellbremse angezogen ist</dd>
+        <dt>chargeFlapClosed <span class="property-type">boolean</span></dt><dd><code>true</code>, wenn die Ladeklappe geschlossen ist</dd>
+        <dt>secured <span class="property-type">boolean</span></dt><dd><code>true</code>, wenn das Fahrzeug verriegelt ist und Türen, Fenster und Kofferraum geschlossen sind. Schiebedach und Motorhaube zählen mit, sofern das Fahrzeug sie meldet.</dd>
+    </dl>
+    <h3>Weitere Werte</h3>
+    <dl class="message-properties">
+        <dt>preconditioningActive <span class="property-type">boolean</span></dt><dd><code>true</code>, während die Vorklimatisierung läuft</dd>
+        <dt>alarmArmed <span class="property-type">boolean</span></dt><dd><code>true</code>, wenn die Alarmanlage scharf ist</dd>
+        <dt>alarmActive <span class="property-type">boolean</span></dt><dd><code>true</code>, während ein Alarm ausgelöst ist</dd>
+        <dt>lastAlarm <span class="property-type">string</span></dt><dd>Zeitpunkt des letzten Alarms als ISO-Zeitpunkt</dd>
+        <dt>lastAlarmReason <span class="property-type">string</span></dt><dd>Auslöser des letzten Alarms, z. B. <code>DOOR_REAR_LEFT</code></dd>
+        <dt>tirePressure <span class="property-type">object</span></dt><dd>Reifendruck in bar je Reifen (<code>frontLeft</code>, <code>frontRight</code>, <code>rearLeft</code>, <code>rearRight</code>)</dd>
+        <dt>tireWarning <span class="property-type">boolean</span></dt><dd><code>true</code>, wenn eine Reifenwarnung anliegt</dd>
+        <dt>warnings <span class="property-type">object</span></dt><dd><code>brakeFluid</code>, <code>brakeLiningWear</code> und <code>washWater</code>: jeweils <code>true</code>, wenn die Warnung anliegt</dd>
+        <dt>starterBattery <span class="property-type">string</span></dt><dd>Zustand der Starterbatterie: <code>GREEN</code>, <code>YELLOW</code> oder <code>RED</code></dd>
+        <dt>awake <span class="property-type">boolean</span></dt><dd><code>true</code>, solange das Fahrzeug eine Datenverbindung hält; <code>false</code> im Ruhezustand</dd>
+        <dt>trip <span class="property-type">object</span></dt><dd>Fahrtdaten seit Start (<code>sinceStart</code>) und seit dem Zurücksetzen (<code>sinceReset</code>): <code>distanceKm</code>, <code>drivenMinutes</code>, <code>averageSpeedKmh</code>, <code>consumptionKwhPer100Km</code></dd>
+        <dt>serviceDays <span class="property-type">number</span></dt><dd>Tage bis zum nächsten Service</dd>
+        <dt class="optional">position <span class="property-type">object</span></dt><dd>Standort mit <code>latitude</code>, <code>longitude</code> und <code>heading</code>. Nur wenn eingeschaltet.</dd>
+    </dl>
     <h3>Details</h3>
     <p>Bleibt die VIN leer, verarbeitet der Node alle Fahrzeuge des Kontos und sendet je Fahrzeug eine Nachricht. Die Suchen-Schaltfläche lädt die Fahrzeuge eines bereits übernommenen Kontos.</p>
     <p><b>Ausgabe</b> legt fest, wann der Node von sich aus sendet: wenn sich einer der Werte ändert (Zeitstempel und die verbleibenden Minuten zählen nicht), bei jedem Update des Fahrzeugs oder nie. Eine Anfrage per eingehender Nachricht funktioniert in jedem Modus. Liegen noch keine Daten vor, endet die Anfrage mit einem Fehler, den ein Catch-Node abfangen kann.</p>
+    <p>Der Standort gehört nur dann zum Fahrzeugzustand, wenn er im Node eingeschaltet ist. Dann löst auch jede Standortänderung eine Nachricht aus.</p>
     <p>Der Status des Nodes zeigt Ladestand und Reichweite, beim Laden zusätzlich die Ladeleistung.</p>
 </script>
