@@ -1,12 +1,11 @@
-# node-red-contrib-mercedes
+# @compeso/node-red-contrib-mercedes
 
 Node-RED-Nodes für Mercedes-Benz-Elektrofahrzeuge: Ladestand, Ladegrenze, Reichweite und
 Ladedaten über die Schnittstelle der Mercedes-Benz-App. Das Protokoll ist aus
 [ReneNulschDE/mbapi2020](https://github.com/ReneNulschDE/mbapi2020) nach Node.js portiert.
 
 **Stand:** Die Nodes lesen Fahrzeugdaten aus und senden vier Befehle: Ladegrenze setzen,
-Ladeprogramm wählen, Vorklimatisierung starten und stoppen. Das Paket ist nicht auf npm
-veröffentlicht.
+Ladeprogramm wählen, Vorklimatisierung starten und stoppen.
 
 ## Wichtige Hinweise
 
@@ -20,14 +19,30 @@ veröffentlicht.
 
 ### Installation
 
-Voraussetzungen: Node-RED ab 3.0 und Node.js ab 20. Im Benutzerverzeichnis von Node-RED
-(meist `~/.node-red`) das Paket direkt von GitHub installieren und Node-RED neu starten:
+Voraussetzungen: Node-RED ab 4.0 und Node.js ab 20. Erprobt ist die Installation mit
+Node-RED 4.1 und 5.0.
+
+**Über die Palettenverwaltung.** In Node-RED im Menü „Palette verwalten" öffnen, zum Reiter
+„Installation" wechseln, nach `@compeso/node-red-contrib-mercedes` suchen und installieren.
+
+**Per npm.** Im Benutzerverzeichnis von Node-RED (meist `~/.node-red`) installieren und
+Node-RED neu starten:
 
 ```bash
-npm install Harpau/node-red-contrib-mercedes
+npm install @compeso/node-red-contrib-mercedes
 ```
 
-Für die Entwicklung lässt sich stattdessen ein lokaler Checkout einbinden:
+**Aus einer Paketdatei.** Ohne Zugriff auf die Node-RED Library lässt sich das Paket als
+`.tgz`-Datei einspielen:
+
+1. Paketdatei erzeugen: `npm run package` legt sie unter `dist/` ab.
+2. In der Palettenverwaltung im Reiter „Installation" die Schaltfläche mit dem Pfeil nach
+   oben („Upload Modul tgz-Datei") anklicken, die Datei auswählen und hochladen.
+
+Node-RED lädt dabei die beiden Abhängigkeiten `protobufjs` und `ws` von npm nach, der
+Rechner braucht dafür Internetzugang. Ein Neustart ist nicht nötig.
+
+Für die Entwicklung lässt sich ein lokaler Checkout einbinden:
 `npm install /pfad/zu/node-red-contrib-mercedes`.
 
 ### Nodes
@@ -48,7 +63,7 @@ Für die Entwicklung lässt sich stattdessen ein lokaler Checkout einbinden:
 
 Die Felder von `msg.payload` stehen unten unter [Fahrzeugzustand](#fahrzeugzustand) und
 in der Hilfe des Nodes. Beispiel-Flows liegen im Editor unter
-*Import → Beispiele → node-red-contrib-mercedes*.
+*Import → Beispiele → @compeso/node-red-contrib-mercedes*.
 
 | Befehl | Wert | Hinweis |
 |---|---|---|

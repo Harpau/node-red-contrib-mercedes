@@ -8,3 +8,6 @@ recordings/
 
 # Lokale Node-RED-Testinstanz (enthält Token und Zugangsdaten der Entwicklung)
 .node-red-dev/
+
+# Gebaute Installationspakete (npm run package)
+dist/
