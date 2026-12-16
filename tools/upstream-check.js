@@ -10,7 +10,8 @@
  *
  *   --ref   Zielstand; ohne Angabe das neueste stabile Release (Tags wie v1.2.3, keine Betas)
  *   --base  Ausgangsstand; ohne Angabe der Commit aus proto/source.json
- *   --out   schreibt report.md, report.json und changes.diff in dieses Verzeichnis
+ *   --out   schreibt den Bericht (report.md, report.json), die Unterschiede der zu
+ *           prüfenden Dateien (changes.diff) und dieselben je Commit (commits/) dorthin
  *   --json  gibt den Bericht als JSON aus statt als Text
  *
  * Das Skript liest nur: Weder der Klon noch dieses Projekt werden verändert. Welche
@@ -426,6 +427,37 @@ function renderReport(report) {
   return `${lines.join('\n')}\n`;
 }
 
+/**
+ * Schreibt den Bericht und die Unterlagen zum Durchsehen in ein Verzeichnis:
+ *   report.md, report.json  der Bericht als Text und maschinenlesbar
+ *   changes.diff            Unterschiede der zu prüfenden Dateien zwischen beiden Ständen
+ *   commits/NN-<hash>.diff  dieselben Änderungen je Commit, älteste zuerst
+ */
+function writeOutput(report, checkout, outDir) {
+  fs.mkdirSync(outDir, { recursive: true });
+  fs.writeFileSync(path.join(outDir, 'report.md'), renderReport(report));
+  fs.writeFileSync(path.join(outDir, 'report.json'), `${JSON.stringify(report, null, 2)}\n`);
+
+  const paths = pathsToReview(report);
+  fs.writeFileSync(
+    path.join(outDir, 'changes.diff'),
+    upstream.diffText(checkout, report.base.commit, report.target.commit, paths),
+  );
+
+  const commitsDir = path.join(outDir, 'commits');
+  fs.rmSync(commitsDir, { recursive: true, force: true });
+  const relevantCommits = report.commits.filter((commit) => commit.relevant).reverse();
+  let number = 0;
+  for (const commit of relevantCommits) {
+    const diff = upstream.commitDiff(checkout, commit.commit, paths);
+    if (!diff) continue;
+    number += 1;
+    fs.mkdirSync(commitsDir, { recursive: true });
+    const name = `${String(number).padStart(2, '0')}-${shortCommit(commit.commit)}.diff`;
+    fs.writeFileSync(path.join(commitsDir, name), diff);
+  }
+}
+
 function main() {
   const { positionals, options } = upstream.parseCommandLine();
   const [checkout] = positionals;
@@ -440,19 +472,8 @@ function main() {
   }
 
   const report = check({ checkout, ref: options.ref, base: options.base });
-  const text = renderReport(report);
-
-  if (options.out) {
-    const outDir = path.resolve(options.out);
-    fs.mkdirSync(outDir, { recursive: true });
-    fs.writeFileSync(path.join(outDir, 'report.md'), text);
-    fs.writeFileSync(path.join(outDir, 'report.json'), `${JSON.stringify(report, null, 2)}\n`);
-    fs.writeFileSync(
-      path.join(outDir, 'changes.diff'),
-      upstream.diffText(checkout, report.base.commit, report.target.commit, pathsToReview(report)),
-    );
-  }
-  process.stdout.write(options.json ? `${JSON.stringify(report, null, 2)}\n` : text);
+  if (options.out) writeOutput(report, checkout, path.resolve(options.out));
+  process.stdout.write(options.json ? `${JSON.stringify(report, null, 2)}\n` : renderReport(report));
 }
 
 if (require.main === module) {
@@ -476,4 +497,5 @@ module.exports = {
   check,
   pathsToReview,
   renderReport,
+  writeOutput,
 };

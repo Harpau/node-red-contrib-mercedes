@@ -173,6 +173,24 @@ function diffText(checkout, base, target, paths) {
   return git(checkout, ['diff', '--no-renames', base, target, '--', ...paths]);
 }
 
+/**
+ * Ein einzelner Commit mit Meldung und seinen Änderungen an den genannten Dateien.
+ * Fasst der Commit keine davon an, ein leerer Text.
+ */
+function commitDiff(checkout, commit, paths) {
+  if (paths.length === 0) return '';
+  const diff = git(checkout, ['show', '--no-renames', '--format=', commit, '--', ...paths]);
+  if (!diff.trim()) return '';
+  const header = git(checkout, [
+    'show',
+    '--no-patch',
+    '--date=short',
+    '--format=Commit:  %H%nDatum:   %ad%nMeldung: %s%n%n%b',
+    commit,
+  ]);
+  return `${header.trimEnd()}\n\n${diff}`;
+}
+
 /** Inhalt einer Datei an einem Commit; fehlt sie dort, null. */
 function readFile(checkout, commit, filePath) {
   try {
@@ -212,6 +230,7 @@ module.exports = {
   listCommits,
   changedFiles,
   diffText,
+  commitDiff,
   readFile,
   readProtoSources,
 };

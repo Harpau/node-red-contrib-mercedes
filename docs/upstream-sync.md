@@ -46,7 +46,7 @@ Das Skript liest nur. Es vergleicht den Ausgangsstand mit dem neuesten stabilen 
 |---|---|
 | `--ref=<Tag, Commit oder Zweig>` | anderer Zielstand, etwa `--ref=origin/master` für eine dringende Korrektur vor dem Release |
 | `--base=<Tag oder Commit>` | anderer Ausgangsstand als der aus `proto/source.json` |
-| `--out=<Verzeichnis>` | schreibt `report.md`, `report.json` und `changes.diff` (Unterschiede der zu prüfenden Dateien ohne das Schema) |
+| `--out=<Verzeichnis>` | schreibt den Bericht (`report.md`, `report.json`), die Unterschiede der zu prüfenden Dateien ohne das Schema (`changes.diff`) und dieselben Änderungen je Commit mit Meldung, älteste zuerst (`commits/`) |
 | `--json` | Ausgabe als JSON; `relevant` sagt, ob etwas zu übernehmen ist |
 
 Welche Datei von mbapi2020 welche Datei hier betrifft, steht in
@@ -125,9 +125,9 @@ Der Workflow hat zwei Jobs mit getrennten Rechten:
 
 1. **prepare** darf nur lesen. Er prüft den Stand wie `npm run upstream-check`. Gibt es
    nichts zu übernehmen, endet der Lauf. Sonst erzeugt er das Schema neu, setzt damit den
-   Stand weiter, lässt die Tests laufen und legt alles als Artefakt `upstream-sync` ab:
-   Bericht, Unterschiede in mbapi2020, die Änderungen an diesem Projekt als Patch und die
-   Ausgabe der Tests.
+   Stand weiter, lässt Claude Konstanten und Logik übertragen und danach die Tests laufen.
+   Alles liegt als Artefakt `upstream-sync` vor: Bericht, Unterschiede in mbapi2020, die
+   Änderungen an diesem Projekt als Patch, Claudes Beschreibung und die Ausgabe der Tests.
 2. **publish** darf schreiben, führt aber nichts aus dem Ergebnis aus. Er wendet den Patch
    an, prüft, dass nur `lib/`, `nodes/`, `test/`, `proto/`, `docs/`, `examples/`, `tools/`,
    `README.md` und `THIRD-PARTY-NOTICES.md` betroffen sind, und öffnet einen Entwurfs-PR
@@ -136,15 +136,48 @@ Der Workflow hat zwei Jobs mit getrennten Rechten:
 Schlagen die Tests fehl, entsteht der Entwurfs-PR trotzdem; sein Titel sagt es. Solange
 ein Abgleich-PR offen ist, bereitet der Workflow keinen weiteren vor.
 
-Der Workflow überträgt bisher weder Konstanten noch Logik. Der Entwurfs-PR enthält das
-neu erzeugte Schema und den weitergesetzten Stand; alles Weitere aus dem Bericht wird im
-Zweig des PR von Hand ergänzt.
-
 Damit der Workflow Pull Requests anlegen darf, muss im Repository unter „Settings" →
 „Actions" → „General" → „Workflow permissions" die Einstellung „Allow GitHub Actions to
 create and approve pull requests" eingeschaltet sein. Für Probeläufe ist sie nicht nötig.
 
+### Der Claude-Schritt
+
+Den Schritt führt die Action `anthropics/claude-code-action` aus. Er läuft nur, wenn im
+Repository unter „Settings" → „Secrets and variables" → „Actions" ein Zugang hinterlegt
+ist: `ANTHROPIC_API_KEY` (API-Schlüssel, Abrechnung nach Verbrauch) oder
+`CLAUDE_CODE_OAUTH_TOKEN` (Token eines Claude-Abos aus `claude setup-token`). Ohne Zugang
+überträgt der Workflow nur das Schema; Konstanten und Logik bleiben dann Handarbeit im
+Zweig des PR.
+
+Claude arbeitet nach diesem Dokument und bekommt als Unterlagen den Bericht, die
+Unterschiede je Commit und die Dateien von mbapi2020 am Zielstand. Er darf Dateien im
+Arbeitsverzeichnis ändern und genau zwei Befehle ausführen: `npm test` und
+`node --test <Datei>`. Git, andere Befehle und Netzwerkzugriffe sind abgelehnt. Seine
+Beschreibung wird Teil des PR-Texts; Verweise und Erwähnungen darin macht der Workflow
+vorher unwirksam.
+
+| Grenze | Wert |
+|---|---|
+| Modell | `claude-opus-5-5`; ein anderes über die Repository-Variable `UPSTREAM_SYNC_MODEL` |
+| Arbeitsschritte | höchstens 200 |
+| Kosten | höchstens 15 US-Dollar je Lauf |
+| Dauer | höchstens 45 Minuten |
+
+Schlägt der Claude-Schritt fehl, schlägt der Lauf fehl und es entsteht kein Pull Request.
+Was bis dahin geändert wurde, liegt im Artefakt.
+
+Was Claude liest, stammt von außen: Code, Kommentare und Commit-Meldungen von mbapi2020
+könnten versuchen, ihn zu lenken. Deshalb hat der Job nur Leserechte, die Zugangsdaten
+sind für Claudes Befehle nicht sichtbar, und das Ergebnis ist immer ein Entwurf. Ganz
+ausschließen lässt sich ein Missbrauch des Claude-Zugangs damit nicht, weil Claude selbst
+geschriebene Tests ausführt. Ein API-Schlüssel mit Ausgabenlimit begrenzt den möglichen
+Schaden.
+
 ## Beschreibung des Pull Requests
+
+Commits von mbapi2020 stehen als kurzer Hash in Backticks. Verweise der Form `#123`,
+Erwähnungen mit `@` und Links auf Issues oder Pull Requests von mbapi2020 gehören nicht
+hinein: Sie würden dort Benachrichtigungen auslösen.
 
 ```markdown
 ## Stand

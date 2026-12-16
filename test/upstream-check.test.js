@@ -22,6 +22,7 @@ const {
   check,
   pathsToReview,
   renderReport,
+  writeOutput,
 } = require('../tools/upstream-check');
 
 const PROJECT_DIR = path.join(__dirname, '..');
@@ -389,6 +390,39 @@ test('ein neueres Release: Dateien werden zugeordnet, Schema und Konstanten verg
   assert.match(text, /\| `RIS_SDK_VERSION` \| `"2\.0"` \| `RIS_SDK_VERSION` \| `"1\.0"` \|/);
   assert.match(text, /`fix: Anmeldung` \*\*\[Logik\]\*\*/);
   assert.match(text, /## Ignoriert \(1 Dateien\)/);
+});
+
+test('die Unterlagen enthalten den Bericht, die Unterschiede und die Änderungen je Commit', () => {
+  const report = runCheck({ base: 'v1.0.0', ref: 'v1.1.0', ourSchema: SCHEMA_V1, ourConstants: OUR_CONSTANTS_V1 });
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mercedes-report-'));
+  try {
+    writeOutput(report, clone.dir, outDir);
+    assert.deepEqual(fs.readdirSync(outDir).sort(), ['changes.diff', 'commits', 'report.json', 'report.md']);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(outDir, 'report.json'), 'utf8')).target.tag, 'v1.1.0');
+    assert.equal(fs.readFileSync(path.join(outDir, 'report.md'), 'utf8'), renderReport(report));
+
+    // Älteste zuerst; je Commit nur die zu prüfenden Dateien, also weder Schema noch Ignoriertes.
+    const commits = fs.readdirSync(path.join(outDir, 'commits')).sort();
+    assert.equal(commits.length, 2);
+    assert.match(commits[0], /^01-[0-9a-f]{7}\.diff$/);
+    const first = fs.readFileSync(path.join(outDir, 'commits', commits[0]), 'utf8');
+    assert.match(first, /^Commit: {2}[0-9a-f]{40}\nDatum: {3}2026-01-02\nMeldung: fix: Anmeldung\n/);
+    assert.match(first, /\+    return 2/);
+    assert.doesNotMatch(first, /SENSORS/);
+    const second = fs.readFileSync(path.join(outDir, 'commits', commits[1]), 'utf8');
+    assert.match(second, /Meldung: feat: neues Modul/);
+    assert.match(second, /\+RIS_SDK_VERSION = "2\.0"/);
+    assert.match(second, /neues_modul\.py/);
+    assert.doesNotMatch(second, /demo_pb2/);
+
+    // Ein zweiter Lauf ohne betroffene Commits räumt die alten Dateien weg.
+    const quiet = runCheck({ base: 'v1.1.0', ourSchema: SCHEMA_V2, ourConstants: OUR_CONSTANTS_V2 });
+    writeOutput(quiet, clone.dir, outDir);
+    assert.equal(fs.existsSync(path.join(outDir, 'commits')), false);
+    assert.equal(fs.readFileSync(path.join(outDir, 'changes.diff'), 'utf8'), '');
+  } finally {
+    fs.rmSync(outDir, { recursive: true, force: true });
+  }
 });
 
 test('ohne Angabe gilt das neueste stabile Release; nur Ignoriertes verlangt keine Übernahme', () => {
