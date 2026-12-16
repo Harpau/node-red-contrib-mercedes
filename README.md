@@ -241,9 +241,9 @@ npm test
 
 Die Tests laufen ohne Netzwerkzugriff: Login und REST gegen einen nachgebildeten Server,
 der WebSocket gegen einen lokalen Test-Server, die Nodes in der Node-RED-Laufzeit. Die Testdaten für den Fahrzeugzustand
-folgen der Form echter Mitschnitte (geparktes Fahrzeug, Laden an Wechselstrom). Laden an
-Gleichstrom, das Ende eines Ladevorgangs und der vorhergesagte Endzeitpunkt neuerer Modelle
-sind bisher nur anhand des Schemas und der Logik von mbapi2020 nachgebildet.
+folgen der Form echter Mitschnitte (geparktes Fahrzeug, Laden an Wechselstrom, Zustand nach
+Ladeende). Laden an Gleichstrom und der vorhergesagte Endzeitpunkt neuerer Modelle sind
+bisher nur anhand des Schemas und der Logik von mbapi2020 nachgebildet.
 
 ## Lizenz und Herkunft
 

@@ -217,6 +217,29 @@ test('Laden an Wechselstrom in der Form eines echten Mitschnitts', () => {
   assert.equal(summarizeEv(state, { now, timeZone: TZ }).chargingPowerKw, 10.4);
 });
 
+test('nach Ladeende in der Form eines echten Mitschnitts', () => {
+  // Das Kabel steckt noch. Ladeleistung und "lädt" fehlen als Standardwerte (0, false),
+  // die Uhrzeit des Ladeendes ist ungültig.
+  const state = stateFrom({
+    ...idleStatusUpdate(),
+    soc: { value: 80, metadata: meta(), unit: 'PERCENT', display_value: '80' },
+    chargingstatus: { value: 'CHARGINGSTATUS_END_OF_CHARGE', metadata: meta() },
+    chargingactive: { metadata: meta() },
+    charging_power: { metadata: meta() },
+    charge_coupler_a_c_status: { metadata: meta() },
+    charge_coupler_d_c_status: { metadata: meta() },
+  });
+  const ev = summarize(state);
+
+  assert.equal(ev.soc, 80);
+  assert.equal(ev.chargingActive, false);
+  assert.equal(ev.chargingStatus, 'END_OF_CHARGE');
+  assert.equal(ev.chargingPowerKw, 0);
+  assert.equal(ev.pluggedIn, true);
+  assert.equal(ev.endOfCharge, null);
+  assert.equal(ev.minutesRemaining, null);
+});
+
 test('Ladeende am selben Wochentag und um Mitternacht', () => {
   // Dienstag ist der zweite Enum-Wert, 22:45 Uhr liegt 45 Minuten nach der Bezugszeit.
   const sameDay = stateFrom(
