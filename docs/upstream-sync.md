@@ -105,6 +105,45 @@ Nicht übernommen wird:
 Gibt es nichts zu übernehmen, bleibt der Ausgangsstand stehen. Die übergangenen Commits
 erscheinen beim nächsten Abgleich wieder, als ignoriert.
 
+## Workflow auf GitHub
+
+[.github/workflows/upstream-sync.yml](../.github/workflows/upstream-sync.yml) führt den
+Abgleich auf GitHub aus. Er startet bisher nur von Hand: unter „Actions" → „Abgleich mit
+mbapi2020" → „Run workflow" oder mit
+
+```bash
+gh workflow run upstream-sync.yml -f dry_run=true
+```
+
+| Eingabe | Bedeutung |
+|---|---|
+| `dry_run` | Probelauf (Voreinstellung): Das Ergebnis liegt nur als Artefakt und in der Zusammenfassung des Laufs vor, es entsteht kein Pull Request. |
+| `ref` | Zielstand wie bei `--ref`; leer gilt das neueste stabile Release. |
+| `base` | Ausgangsstand wie bei `--base`, nur zum Testen. |
+
+Der Workflow hat zwei Jobs mit getrennten Rechten:
+
+1. **prepare** darf nur lesen. Er prüft den Stand wie `npm run upstream-check`. Gibt es
+   nichts zu übernehmen, endet der Lauf. Sonst erzeugt er das Schema neu, setzt damit den
+   Stand weiter, lässt die Tests laufen und legt alles als Artefakt `upstream-sync` ab:
+   Bericht, Unterschiede in mbapi2020, die Änderungen an diesem Projekt als Patch und die
+   Ausgabe der Tests.
+2. **publish** darf schreiben, führt aber nichts aus dem Ergebnis aus. Er wendet den Patch
+   an, prüft, dass nur `lib/`, `nodes/`, `test/`, `proto/`, `docs/`, `examples/`, `tools/`,
+   `README.md` und `THIRD-PARTY-NOTICES.md` betroffen sind, und öffnet einen Entwurfs-PR
+   auf einem Zweig `upstream-sync/<Release>-<Laufnummer>`.
+
+Schlagen die Tests fehl, entsteht der Entwurfs-PR trotzdem; sein Titel sagt es. Solange
+ein Abgleich-PR offen ist, bereitet der Workflow keinen weiteren vor.
+
+Der Workflow überträgt bisher weder Konstanten noch Logik. Der Entwurfs-PR enthält das
+neu erzeugte Schema und den weitergesetzten Stand; alles Weitere aus dem Bericht wird im
+Zweig des PR von Hand ergänzt.
+
+Damit der Workflow Pull Requests anlegen darf, muss im Repository unter „Settings" →
+„Actions" → „General" → „Workflow permissions" die Einstellung „Allow GitHub Actions to
+create and approve pull requests" eingeschaltet sein. Für Probeläufe ist sie nicht nötig.
+
 ## Beschreibung des Pull Requests
 
 ```markdown

@@ -201,6 +201,31 @@ test('der Schema-Vergleich nennt neue, entfallene und geänderte Typen mit ihren
   ]);
 });
 
+test('Texte aus mbapi2020 stehen im Bericht wörtlich als Code', () => {
+  const text = renderReport({
+    base: { commit: 'a'.repeat(40), tag: 'v1.0.0' },
+    target: { commit: 'b'.repeat(40), tag: null },
+    state: 'behind',
+    relevant: true,
+    files: [],
+    commits: [
+      {
+        commit: 'c'.repeat(40),
+        date: '2026-01-01',
+        subject: 'fix: `x` for @someone (#12)',
+        categories: ['logic'],
+        relevant: true,
+      },
+    ],
+    schema: { changes: [] },
+    constants: { differences: [{ upstream: 'A', ours: 'A', upstreamValue: 'a|b @x', ourValue: undefined }] },
+  });
+  // Als Code löst "#12" keinen Verweis und "@someone" keine Erwähnung aus.
+  assert.match(text, /- 2026-01-01 `ccccccc` `fix: 'x' for @someone \(#12\)` \*\*\[Logik\]\*\*/);
+  assert.match(text, /\| `A` \| `"a\\\|b @x"` \| `A` \| fehlt \|/);
+  assert.match(text, /- Zielstand: bbbbbbb\n/);
+});
+
 test('das eingecheckte Schema-Bundle hat die Form, die update-proto schreibt', () => {
   const text = fs.readFileSync(path.join(PROJECT_DIR, 'proto', 'mercedes.json'), 'utf8');
   assert.equal(serializeSchema(JSON.parse(text)), text);
@@ -361,8 +386,8 @@ test('ein neueres Release: Dateien werden zugeordnet, Schema und Konstanten verg
   assert.match(text, /\| `oauth\.py` \| Logik \| geändert, \+1\/−1 \| `lib\/auth\.js` \| Anmeldung \|/);
   assert.match(text, /\| `neues_modul\.py` \| nicht zugeordnet \| neu, \+1\/−0 \|/);
   assert.match(text, /`proto\.Fresh` \(message, neu\)/);
-  assert.match(text, /\| `RIS_SDK_VERSION` \| "2\.0" \| `RIS_SDK_VERSION` \| "1\.0" \|/);
-  assert.match(text, /fix: Anmeldung \*\*\[Logik\]\*\*/);
+  assert.match(text, /\| `RIS_SDK_VERSION` \| `"2\.0"` \| `RIS_SDK_VERSION` \| `"1\.0"` \|/);
+  assert.match(text, /`fix: Anmeldung` \*\*\[Logik\]\*\*/);
   assert.match(text, /## Ignoriert \(1 Dateien\)/);
 });
 

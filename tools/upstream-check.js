@@ -326,7 +326,13 @@ function pathsToReview(report) {
 
 const shortCommit = (commit) => commit.slice(0, 7);
 const describeState = ({ tag, commit }) => (tag ? `${tag} (${shortCommit(commit)})` : shortCommit(commit));
-const formatValue = (value) => (value === undefined ? 'fehlt' : JSON.stringify(value));
+
+// Texte aus mbapi2020 (Commit-Meldungen, Werte) stehen im Bericht als Code. So bleiben
+// sie wörtlich: Ein "#123" oder "@name" darin wird auf GitHub weder zu einem Verweis
+// auf ein Issue dieses Projekts noch zu einer Erwähnung.
+const code = (text) => `\`${String(text).replace(/`/g, "'")}\``;
+const tableCell = (text) => text.replace(/\|/g, '\\|');
+const formatValue = (value) => (value === undefined ? 'fehlt' : tableCell(code(JSON.stringify(value))));
 
 function formatLines(file) {
   if (file.additions === null) return 'binär';
@@ -405,7 +411,7 @@ function renderReport(report) {
         .filter((category) => RELEVANT_CATEGORIES.has(category))
         .map((category) => CATEGORY_LABELS[category]);
       const marker = categories.length > 0 ? ` **[${categories.join(', ')}]**` : '';
-      lines.push(`- ${commit.date} \`${shortCommit(commit.commit)}\` ${commit.subject}${marker}`);
+      lines.push(`- ${commit.date} \`${shortCommit(commit.commit)}\` ${code(commit.subject)}${marker}`);
     }
   }
 

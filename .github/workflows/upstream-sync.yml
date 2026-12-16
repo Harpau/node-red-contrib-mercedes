@@ -1,0 +1,260 @@
+# Abgleich mit mbapi2020, siehe docs/upstream-sync.md.
+#
+# Zwei Jobs mit getrennten Rechten:
+#   prepare  liest nur. Er prüft den Stand von mbapi2020, erzeugt bei Bedarf das Schema
+#            neu, lässt die Tests laufen und legt das Ergebnis als Artefakt ab.
+#   publish  darf schreiben, führt aber nichts aus dem Ergebnis aus. Er prüft, welche
+#            Dateien die Übernahme anfasst, und öffnet daraus einen Entwurfs-PR.
+#
+# Alles, was aus mbapi2020 oder aus dem Job prepare stammt, gilt als ungeprüfte Eingabe:
+# Es erreicht die Skripte nur über Umgebungsvariablen und Dateien, nie über ${{ … }}.
+name: Abgleich mit mbapi2020
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Probelauf – Ergebnis nur als Artefakt, kein Pull Request
+        type: boolean
+        default: true
+      ref:
+        description: Zielstand von mbapi2020 (Tag, Commit oder Zweig); leer = neuestes stabiles Release
+        type: string
+        default: ''
+      base:
+        description: Ausgangsstand, nur zum Testen; leer = Commit aus proto/source.json
+        type: string
+        default: ''
+
+permissions: {}
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Stand prüfen und Übernahme vorbereiten
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      has_changes: ${{ steps.patch.outputs.has_changes }}
+      target_commit: ${{ steps.check.outputs.target_commit }}
+      target_label: ${{ steps.check.outputs.target_label }}
+      tests: ${{ steps.test.outputs.result }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Abhängigkeiten installieren
+        run: npm ci
+
+      - name: mbapi2020 klonen
+        run: git clone --quiet https://github.com/ReneNulschDE/mbapi2020.git "$RUNNER_TEMP/mbapi2020"
+
+      - name: Stand prüfen
+        id: check
+        env:
+          REF: ${{ inputs.ref }}
+          BASE: ${{ inputs.base }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/sync"
+          args=("$RUNNER_TEMP/mbapi2020" "--out=$out")
+          if [ -n "$REF" ]; then args+=("--ref=$REF"); fi
+          if [ -n "$BASE" ]; then args+=("--base=$BASE"); fi
+          node tools/upstream-check.js "${args[@]}" > /dev/null
+          cat "$out/report.md" >> "$GITHUB_STEP_SUMMARY"
+
+          proceed=$(jq -r '.relevant' "$out/report.json")
+          commit=$(jq -r '.target.commit' "$out/report.json")
+          tag=$(jq -r '.target.tag // ""' "$out/report.json")
+          if [[ ! "$commit" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Unerwarteter Zielstand im Bericht"
+            exit 1
+          fi
+          # Ein Tag von mbapi2020 wird nur in der Form eines stabilen Release weiterverwendet.
+          if [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then label="$tag"; else label="${commit:0:7}"; fi
+
+          # Solange ein Abgleich-PR offen ist, entsteht kein zweiter.
+          if [ "$proceed" = true ] && [ "$DRY_RUN" != true ]; then
+            open=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --json headRefName \
+              --jq '[.[] | select(.headRefName | startswith("upstream-sync/"))] | length')
+            if [ "$open" -gt 0 ]; then
+              echo "::notice::Es ist noch ein Abgleich-PR offen; dieser Lauf bereitet keinen weiteren vor."
+              proceed=false
+            fi
+          fi
+
+          {
+            echo "proceed=$proceed"
+            echo "target_commit=$commit"
+            echo "target_label=$label"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Schema neu erzeugen und Stand weitersetzen
+        if: steps.check.outputs.proceed == 'true'
+        env:
+          TARGET_COMMIT: ${{ steps.check.outputs.target_commit }}
+        run: node tools/update-proto.js "$RUNNER_TEMP/mbapi2020" --ref="$TARGET_COMMIT"
+
+      - name: Tests
+        id: test
+        if: steps.check.outputs.proceed == 'true'
+        run: |
+          # Fehlschlagende Tests brechen den Lauf nicht ab: Der Entwurfs-PR entsteht trotzdem
+          # und nennt das Ergebnis. Die vollständige Ausgabe liegt im Artefakt.
+          output="$RUNNER_TEMP/sync/test-output.txt"
+          if npm test > "$output" 2>&1; then
+            echo "result=passed" >> "$GITHUB_OUTPUT"
+          else
+            echo "result=failed" >> "$GITHUB_OUTPUT"
+            echo "::warning::Die Tests schlagen mit dem neuen Stand fehl."
+            grep -E '^✖ ' "$output" | grep -v 'failing tests:' | sort -u | head -n 30 || true
+          fi
+          grep -E '^ℹ (tests|pass|fail) ' "$output" || true
+
+      - name: Übernahme als Patch ablegen
+        id: patch
+        if: steps.check.outputs.proceed == 'true'
+        run: |
+          set -euo pipefail
+          git add --all
+          if git diff --cached --quiet; then
+            echo "has_changes=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Die Übernahme ändert keine Datei."
+          else
+            git diff --cached --binary --no-renames > "$RUNNER_TEMP/sync/changes.patch"
+            echo "has_changes=true" >> "$GITHUB_OUTPUT"
+            git diff --cached --stat
+          fi
+
+      - name: Ergebnis als Artefakt ablegen
+        if: always() && steps.check.outcome != 'skipped'
+        uses: actions/upload-artifact@v7
+        with:
+          name: upstream-sync
+          path: ${{ runner.temp }}/sync
+          if-no-files-found: warn
+          retention-days: 30
+
+  publish:
+    name: Entwurfs-PR anlegen
+    needs: prepare
+    if: needs.prepare.outputs.has_changes == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      TARGET_COMMIT: ${{ needs.prepare.outputs.target_commit }}
+      TARGET_LABEL: ${{ needs.prepare.outputs.target_label }}
+      TESTS: ${{ needs.prepare.outputs.tests }}
+      DRY_RUN: ${{ inputs.dry_run }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: upstream-sync
+          path: ${{ runner.temp }}/sync
+
+      # Ab hier wird nichts aus der Übernahme ausgeführt: kein npm, keine Tests, keine Skripte.
+      - name: Übernahme prüfen und anwenden
+        run: |
+          set -euo pipefail
+          patch="$RUNNER_TEMP/sync/changes.patch"
+          if [[ ! "$TARGET_COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Ungültiger Zielstand"
+            exit 1
+          fi
+          if [[ ! "$TARGET_LABEL" =~ ^(v[0-9]+\.[0-9]+\.[0-9]+|[0-9a-f]{7})$ ]]; then
+            echo "::error::Ungültige Bezeichnung des Zielstands"
+            exit 1
+          fi
+          if [ ! -s "$patch" ]; then
+            echo "::error::Die Übernahme fehlt im Artefakt"
+            exit 1
+          fi
+
+          git update-index -q --refresh
+          git apply --index "$patch"
+
+          # Nur diese Dateien darf eine Übernahme anfassen. Versionsnummer, Abhängigkeiten,
+          # Workflows und alles andere im Hauptverzeichnis bleiben dem Maintainer vorbehalten.
+          allowed='^((lib|nodes|test|proto|docs|examples|tools)/.+|README\.md|THIRD-PARTY-NOTICES\.md)$'
+          rejected=0
+          while IFS= read -r -d '' file; do
+            if [[ ! "$file" =~ $allowed ]]; then
+              echo "::error::Die Übernahme fasst eine Datei an, die sie nicht ändern darf: $file"
+              rejected=1
+            fi
+          done < <(git diff --cached --name-only --no-renames -z)
+          if [ "$rejected" -ne 0 ]; then exit 1; fi
+
+          git diff --cached --stat
+
+      - name: Entwurfs-PR anlegen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          title="Abgleich mit mbapi2020 $TARGET_LABEL"
+          if [ "$TESTS" = passed ]; then
+            tests="bestanden"
+          else
+            tests="**schlagen fehl** (Ausgabe im Artefakt des Laufs)"
+            title="$title (Tests schlagen fehl)"
+          fi
+          branch="upstream-sync/$TARGET_LABEL-$GITHUB_RUN_NUMBER"
+
+          body="$RUNNER_TEMP/pr-body.md"
+          {
+            echo "Automatisch vorbereiteter Abgleich mit mbapi2020 \`$TARGET_LABEL\` (\`${TARGET_COMMIT:0:7}\`)."
+            echo
+            echo "Enthalten sind das neu erzeugte Schema und der weitergesetzte Stand in \`proto/source.json\`."
+            echo "Konstanten und Logik aus dem Bericht unten sind noch von Hand zu übernehmen;"
+            echo "Ablauf und Regeln stehen in \`docs/upstream-sync.md\`."
+            echo
+            echo "- Tests: $tests"
+            echo "- Lauf: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo
+            # GitHub nimmt höchstens 65536 Zeichen an; der vollständige Bericht liegt im Artefakt.
+            head -c 50000 "$RUNNER_TEMP/sync/report.md"
+          } > "$body"
+
+          if [ "$DRY_RUN" = true ]; then
+            {
+              echo
+              echo "## Probelauf"
+              echo
+              echo "Ohne Probelauf entstünde der Zweig \`$branch\` mit dem Entwurfs-PR „$title“ und diesen Änderungen:"
+              echo
+              echo '```'
+              git diff --cached --stat
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch --quiet --create "$branch"
+          git commit --quiet \
+            --message "Abgleich mit mbapi2020 $TARGET_LABEL" \
+            --message "Automatisch vorbereitet; Ablauf und Regeln stehen in docs/upstream-sync.md."
+          git push --quiet origin "$branch"
+          gh pr create --draft --base "$DEFAULT_BRANCH" --head "$branch" --title "$title" --body-file "$body"
