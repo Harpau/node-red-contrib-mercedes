@@ -150,11 +150,16 @@ ist: `ANTHROPIC_API_KEY` (API-Schlüssel, Abrechnung nach Verbrauch) oder
 Zweig des PR.
 
 Claude arbeitet nach diesem Dokument und bekommt als Unterlagen den Bericht, die
-Unterschiede je Commit und die Dateien von mbapi2020 am Zielstand. Er darf Dateien im
-Arbeitsverzeichnis ändern und genau zwei Befehle ausführen: `npm test` und
-`node --test <Datei>`. Git, andere Befehle und Netzwerkzugriffe sind abgelehnt. Seine
+Unterschiede je Commit und die Dateien von mbapi2020 am Zielstand. Freigegeben sind das
+Ändern von Dateien im Arbeitsverzeichnis und zwei Befehle: `npm test` und
+`node --test <Datei>`. Daneben lässt Claude Code Befehle zu, die nur lesen, etwa `ls` und
+`grep`. Alles andere ist abgelehnt, weil im Workflow niemand zustimmen kann. Seine
 Beschreibung wird Teil des PR-Texts; Verweise und Erwähnungen darin macht der Workflow
 vorher unwirksam.
+
+Zum Nachvollziehen liegen im Artefakt die Kennzahlen der Sitzung mit abgelehnten Aufrufen
+(`claude-result.json`), die Liste aller Aufrufe mit Werkzeug und Ziel (`claude-tools.tsv`)
+und Claudes Schlusswort (`claude-final.md`).
 
 | Grenze | Wert |
 |---|---|

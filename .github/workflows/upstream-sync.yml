@@ -164,10 +164,14 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           # Das Token dieses Jobs darf nur lesen.
           github_token: ${{ github.token }}
-          # Erlaubt ist genau, was --allowedTools nennt: Dateien im Arbeitsverzeichnis ändern
-          # und die Tests ausführen. Alles andere ist abgelehnt, weil im Workflow niemand
-          # zustimmen kann. Der Modus acceptEdits allein genügte im Probelauf nicht: Ohne
-          # die Regeln für Edit und Write wurde jeder Schreibzugriff abgelehnt.
+          # Freigegeben ist, was --allowedTools nennt: Dateien im Arbeitsverzeichnis ändern
+          # und die Tests ausführen. Daneben lässt Claude Code Befehle zu, die nur lesen
+          # (ls, grep). Alles andere ist abgelehnt, weil im Workflow niemand zustimmen kann.
+          #
+          # --permission-mode verhindert, dass die Action ihren Standard "auto" setzt, in
+          # dem eine Prüfung weitere Aufrufe zulassen kann. Die Sitzung läuft damit laut
+          # Protokoll im Modus "default", nicht in acceptEdits: Ohne die Regeln für Edit und
+          # Write wurde im Probelauf jeder Schreibzugriff abgelehnt.
           claude_args: |
             --model ${{ vars.UPSTREAM_SYNC_MODEL || 'claude-opus-5-5' }}
             --permission-mode acceptEdits
@@ -197,10 +201,11 @@ jobs:
                gehört. Prüfe zuerst, ob es das Verhalten hier schon gibt.
             2. Übernimm, was zu übernehmen ist, und ergänze dazu Tests. Für eine Datei ohne Zuordnung
                ergänzt du eine Regel in tools/upstream-map.json.
-            3. Lass die Tests laufen, bis sie fehlerfrei sind. Erlaubt sind genau `npm test` und
-               `node --test <Datei>`, jeweils ohne Pipes, Umleitungen oder angehängte Befehle. Andere
-               Shell-Befehle, Git und das Netzwerk stehen dir nicht zur Verfügung; lies und suche mit
-               den Datei-Werkzeugen.
+            3. Lass die Tests laufen, bis sie fehlerfrei sind. Zum Ausführen freigegeben sind
+               `npm test` und `node --test <Datei>`, jeweils ohne Pipes, Umleitungen oder angehängte
+               Befehle. Befehle, die nur lesen (etwa `ls` oder `grep`), gehen ebenfalls. Alles, was
+               etwas verändert oder das Netzwerk nutzt, wird abgelehnt; Dateien änderst du mit den
+               Datei-Werkzeugen.
             4. Schreib die Beschreibung des Pull Requests nach .upstream-sync/pr-body.md, im Aufbau
                aus docs/upstream-sync.md. Nenne Commits von mbapi2020 nur als kurzen Hash in
                Backticks. Schreib keine Verweise der Form #123, keine Erwähnungen mit @ und keine
