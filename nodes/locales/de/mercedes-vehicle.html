@@ -23,7 +23,13 @@
         <dt>chargingPowerKw <span class="property-type">number</span></dt><dd>Ladeleistung in kW</dd>
         <dt>endOfCharge <span class="property-type">string</span></dt><dd>voraussichtliches Ladeende als ISO-Zeitpunkt</dd>
         <dt>minutesRemaining <span class="property-type">number</span></dt><dd>Minuten bis zum Ladeende</dd>
+        <dt>rangeAtEndOfChargeKm <span class="property-type">number</span></dt><dd>Reichweite in Kilometern, die das Fahrzeug für das Ladeende vorhersagt</dd>
         <dt>pluggedIn <span class="property-type">boolean</span></dt><dd><code>true</code>, wenn ein Ladekabel steckt</dd>
+        <dt>cableLocked <span class="property-type">boolean</span></dt><dd><code>true</code>, wenn das Ladekabel am Fahrzeug verriegelt ist</dd>
+        <dt>chargingPowerLimitKw <span class="property-type">number</span></dt><dd>Begrenzung der Ladeleistung in kW; ohne Begrenzung <code>null</code></dd>
+        <dt>chargingRestrictions <span class="property-type">array</span></dt><dd>Gründe einer begrenzten Ladeleistung, z. B. <code>ECO_CHARGING_ACTIVE</code>; ohne Begrenzung leer</dd>
+        <dt>chargingError <span class="property-type">string</span></dt><dd>Ladefehler, z. B. <code>AUTHORIZATION_FAILED</code>; ohne Fehler <code>null</code></dd>
+        <dt>batteryConditioningActive <span class="property-type">boolean</span></dt><dd><code>true</code>, während die Batterie für das Laden oder die Fahrt geheizt oder gekühlt wird</dd>
         <dt>selectedChargeProgram <span class="property-type">string</span></dt><dd>z. B. <code>DEFAULT</code>, <code>HOME</code>, <code>WORK</code></dd>
         <dt>odometerKm <span class="property-type">number</span></dt><dd>Kilometerstand</dd>
         <dt>ignition <span class="property-type">string</span></dt><dd><code>LOCK</code>, <code>OFF</code>, <code>ACCESSORY</code>, <code>ON</code> oder <code>START</code></dd>
@@ -51,10 +57,19 @@
     <h3>Weitere Werte</h3>
     <dl class="message-properties">
         <dt>preconditioningActive <span class="property-type">boolean</span></dt><dd><code>true</code>, während die Vorklimatisierung läuft</dd>
+        <dt>preconditioningError <span class="property-type">string</span></dt><dd>Fehler der Vorklimatisierung, z. B. <code>OPEN_WINDOWS_DOORS</code>; ohne Fehler <code>null</code></dd>
+        <dt>targetTemperature <span class="property-type">object</span></dt><dd>Zieltemperatur der Klimatisierung in Grad Celsius je Zone, etwa <code>{"frontLeft": 22, "frontRight": 21.5}</code>; enthält nur die Zonen, die das Fahrzeug meldet</dd>
+        <dt>preconditioningSeats <span class="property-type">object</span></dt><dd>Sitzheizung bei der Vorklimatisierung je Sitz (<code>frontLeft</code>, <code>frontRight</code>, <code>rearLeft</code>, <code>rearRight</code>): <code>true</code> oder <code>false</code></dd>
+        <dt>departureTime <span class="property-type">string</span></dt><dd>eingestellte Abfahrtszeit wie <code>07:30</code>; ohne eingeschaltete Abfahrtszeit <code>null</code></dd>
+        <dt>departureTimeMode <span class="property-type">string</span></dt><dd>Modus der Abfahrtszeit, z. B. <code>INACTIVE</code>, <code>ADHOC_ACTIVE</code> oder <code>WEEKLYSET_ACTIVE</code></dd>
         <dt>alarmArmed <span class="property-type">boolean</span></dt><dd><code>true</code>, wenn die Alarmanlage scharf ist</dd>
         <dt>alarmActive <span class="property-type">boolean</span></dt><dd><code>true</code>, während ein Alarm ausgelöst ist</dd>
         <dt>lastAlarm <span class="property-type">string</span></dt><dd>Zeitpunkt des letzten Alarms als ISO-Zeitpunkt</dd>
         <dt>lastAlarmReason <span class="property-type">string</span></dt><dd>Auslöser des letzten Alarms, z. B. <code>DOOR_REAR_LEFT</code></dd>
+        <dt>interiorProtectionSelected <span class="property-type">boolean</span></dt><dd><code>true</code>, wenn der Innenraumschutz gewählt ist</dd>
+        <dt>interiorProtectionActive <span class="property-type">boolean</span></dt><dd><code>true</code>, solange der Innenraumschutz überwacht</dd>
+        <dt>towProtectionSelected <span class="property-type">boolean</span></dt><dd><code>true</code>, wenn der Abschleppschutz gewählt ist</dd>
+        <dt>towProtectionActive <span class="property-type">boolean</span></dt><dd><code>true</code>, solange der Abschleppschutz überwacht</dd>
         <dt>tirePressure <span class="property-type">object</span></dt><dd>Reifendruck in bar je Reifen (<code>frontLeft</code>, <code>frontRight</code>, <code>rearLeft</code>, <code>rearRight</code>)</dd>
         <dt>tireWarning <span class="property-type">boolean</span></dt><dd><code>true</code>, wenn eine Reifenwarnung anliegt</dd>
         <dt>warnings <span class="property-type">object</span></dt><dd><code>brakeFluid</code>, <code>brakeLiningWear</code> und <code>washWater</code>: jeweils <code>true</code>, wenn die Warnung anliegt</dd>
@@ -62,6 +77,7 @@
         <dt>awake <span class="property-type">boolean</span></dt><dd><code>true</code>, solange das Fahrzeug eine Datenverbindung hält; <code>false</code> im Ruhezustand</dd>
         <dt>trip <span class="property-type">object</span></dt><dd>Fahrtdaten seit Start (<code>sinceStart</code>) und seit dem Zurücksetzen (<code>sinceReset</code>): <code>distanceKm</code>, <code>drivenMinutes</code>, <code>averageSpeedKmh</code>, <code>consumptionKwhPer100Km</code></dd>
         <dt>serviceDays <span class="property-type">number</span></dt><dd>Tage bis zum nächsten Service</dd>
+        <dt>serviceKm <span class="property-type">number</span></dt><dd>Kilometer bis zum nächsten Service</dd>
         <dt class="optional">position <span class="property-type">object</span></dt><dd>Standort mit <code>latitude</code>, <code>longitude</code> und <code>heading</code>. Nur wenn eingeschaltet.</dd>
     </dl>
     <h3>Details</h3>

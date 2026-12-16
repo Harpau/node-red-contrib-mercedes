@@ -374,6 +374,67 @@ test('eine geöffnete Tür löst eine Nachricht aus und steht in changed', async
   assert.equal(messages[1].payload.secured, false);
 });
 
+test('Rückmeldewerte zu Befehlen lösen eine Nachricht aus und stehen in changed', async (t) => {
+  const { server, messages } = await setup(t, { flow: baseFlow() });
+  await connected(server);
+
+  // FRONT_LEFT ist der erste Enum-Wert und fehlt deshalb als Zone.
+  const temperature = (value) => ({
+    temperature_points: { value: [{ temperature: { value, unit: 'CELSIUS' } }], metadata: meta },
+  });
+  server.connections[0].send(
+    statusUpdate(
+      VIN,
+      {
+        soc: { value: 78, metadata: meta },
+        ...temperature(22),
+        departuretime: { value: -1, metadata: meta },
+        // INACTIVE ist der erste Enum-Wert.
+        departure_time_mode: { metadata: meta },
+        interior_protection_sensor_status: { value: 'PROTECTION_SENSOR_STATUS_ACTIVE', metadata: meta },
+        charge_coupler_d_c_lock_status: { value: 'CHARGE_COUPLER_LOCK_STATUS_UNLOCKED', metadata: meta },
+      },
+      true,
+    ),
+  );
+  await waitFor(() => messages.length === 1, { label: 'erste Nachricht' });
+  assert.deepEqual(messages[0].payload.targetTemperature, { frontLeft: 22 });
+  assert.equal(messages[0].payload.departureTime, null);
+  assert.equal(messages[0].payload.interiorProtectionSelected, true);
+  assert.equal(messages[0].payload.cableLocked, false);
+
+  // Dieselbe Temperatur noch einmal: Das Objekt gilt als unverändert.
+  server.connections[0].send(statusUpdate(VIN, temperature(22)));
+  await pause(80);
+  assert.equal(messages.length, 1);
+
+  // Temperatur verstellt, Abfahrtszeit gesetzt, Innenraumschutz abgewählt, Kabel verriegelt
+  server.connections[0].send(
+    statusUpdate(VIN, {
+      ...temperature(20.5),
+      departuretime: { value: 450, metadata: meta },
+      departure_time_mode: { value: 'DEPARTURE_TIME_MODE_ADHOC_ACTIVE', metadata: meta },
+      interior_protection_sensor_status: { value: 'PROTECTION_SENSOR_STATUS_NOT_ACTIVE_NOT_SELECTED', metadata: meta },
+      // LOCKED ist der erste Enum-Wert.
+      charge_coupler_d_c_lock_status: { metadata: meta },
+    }),
+  );
+  await waitFor(() => messages.length === 2, { label: 'Nachricht zu den geänderten Werten' });
+  assert.deepEqual(messages[1].changed.sort(), [
+    'cableLocked',
+    'departureTime',
+    'departureTimeMode',
+    'interiorProtectionActive',
+    'interiorProtectionSelected',
+    'targetTemperature',
+  ]);
+  assert.deepEqual(messages[1].payload.targetTemperature, { frontLeft: 20.5 });
+  assert.equal(messages[1].payload.departureTime, '07:30');
+  assert.equal(messages[1].payload.departureTimeMode, 'ADHOC_ACTIVE');
+  assert.equal(messages[1].payload.interiorProtectionSelected, false);
+  assert.equal(messages[1].payload.cableLocked, true);
+});
+
 test('der Standort wird nur ausgegeben, wenn er im Node eingeschaltet ist', async (t) => {
   const flow = [
     ...baseFlow(),

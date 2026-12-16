@@ -184,6 +184,12 @@ run(async () => {
         `Fahrzeug meldet: Ladegrenze ${ev.maxSoc ?? '–'} %, Programm ${ev.selectedChargeProgram ?? '–'}, ` +
           `verriegelt ${yesNo(ev.locked)}, gesichert ${yesNo(ev.secured)}, Vorklimatisierung läuft ${yesNo(ev.preconditioningActive)}`,
       );
+      const temperatures = Object.entries(ev.targetTemperature).map(([zone, degrees]) => `${zone} ${degrees} °C`);
+      const departure = ev.departureTime ?? (ev.departureTimeMode === 'INACTIVE' ? 'aus' : '–');
+      log(
+        `Temperatur ${temperatures.join(', ') || '–'}, Abfahrtszeit ${departure}, ` +
+          `Innenraumschutz gewählt ${yesNo(ev.interiorProtectionSelected)}, Abschleppschutz gewählt ${yesNo(ev.towProtectionSelected)}`,
+      );
     }
   } finally {
     await client.disconnect();

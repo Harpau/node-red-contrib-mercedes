@@ -369,6 +369,82 @@ test('der Steckerstatus fällt auf den Ladestatus zurück', () => {
   assert.equal(summarize(state).pluggedIn, null);
 });
 
+test('neuere Modelle melden den Stecker über eine Liste der Ladebuchsen', () => {
+  const plugged = (extra) => {
+    const state = new VehicleState(VIN);
+    state.applyStatus({ fin_or_vin: VIN, full_update: true, soc: { value: 50, metadata: meta() }, ...extra });
+    return summarize(state).pluggedIn;
+  };
+  const inlets = (...couplers) => ({
+    charge_inlets: {
+      value: couplers.map((coupler, id) => ({ id, ...(coupler ? { coupler_state: coupler } : {}) })),
+      metadata: meta(),
+    },
+  });
+  const coupler = (value) => ({ value, metadata: meta() });
+
+  assert.equal(plugged(inlets('CHARGE_INLETS_COUPLER_STATE_PLUGGED')), true);
+  assert.equal(plugged(inlets('CHARGE_INLETS_COUPLER_STATE_VEHICLE_PLUGGED')), true);
+  assert.equal(plugged(inlets('CHARGE_INLETS_COUPLER_STATE_VEHICLE_NOT_PLUGGED')), false);
+  // Bei zwei Buchsen genügt ein gestecktes Kabel; ohne Kabel müssen beide frei sein.
+  assert.equal(
+    plugged(inlets('CHARGE_INLETS_COUPLER_STATE_VEHICLE_NOT_PLUGGED', 'CHARGE_INLETS_COUPLER_STATE_PLUGGED')),
+    true,
+  );
+  assert.equal(
+    plugged(inlets('CHARGE_INLETS_COUPLER_STATE_VEHICLE_NOT_PLUGGED', 'CHARGE_INLETS_COUPLER_STATE_DEFECT')),
+    null,
+  );
+  // UNKNOWN ist der erste Enum-Wert und fehlt; auch eine leere Liste sagt nichts.
+  assert.equal(plugged(inlets(undefined)), null);
+  assert.equal(plugged(inlets()), null);
+
+  // Der Ladestatus entscheidet weiterhin, wenn die Buchsen nichts melden.
+  assert.equal(
+    plugged({ ...inlets(undefined), chargingstatus: coupler('CHARGINGSTATUS_CHARGE_CABLE_UNPLUGGED') }),
+    false,
+  );
+  // Melden die Steckerwerte ein Kabel, gilt es als gesteckt, auch wenn die Liste keines nennt.
+  assert.equal(
+    plugged({
+      ...inlets('CHARGE_INLETS_COUPLER_STATE_VEHICLE_NOT_PLUGGED'),
+      charge_coupler_a_c_status: coupler('CHARGE_COUPLER_STATUS_PLUGGED_VEHICLE_SIDE'),
+    }),
+    true,
+  );
+});
+
+test('die vorhergesagte Reichweite gilt nur, solange geladen werden kann', () => {
+  const prediction = (range) => ({
+    charging_prediction_max_soc: {
+      value: {
+        predicted_end_time: { seconds: 1797377400 },
+        ...(range === undefined ? {} : { predicted_electrical_energy_range: range }),
+      },
+      metadata: meta(),
+    },
+  });
+
+  const charging = stateFrom(idleStatusUpdate(), chargingStatusUpdate(prediction(412)));
+  assert.equal(summarize(charging).rangeAtEndOfChargeKm, 412);
+  assert.equal(summarize(charging).endOfCharge, '2026-12-15T23:30:00.000Z');
+
+  // Ohne Angabe gibt es keine Vorhersage.
+  assert.equal(summarize(stateFrom(idleStatusUpdate(), chargingStatusUpdate(prediction()))).rangeAtEndOfChargeKm, null);
+  assert.equal(summarize(stateFrom(idleStatusUpdate(), chargingStatusUpdate())).rangeAtEndOfChargeKm, null);
+
+  // Nach Ladeende und ohne Kabel wäre der Wert veraltet.
+  const finished = stateFrom(
+    idleStatusUpdate(),
+    chargingStatusUpdate({
+      ...prediction(412),
+      chargingstatus: { value: 'CHARGINGSTATUS_END_OF_CHARGE', metadata: meta() },
+    }),
+  );
+  assert.equal(summarize(finished).rangeAtEndOfChargeKm, null);
+  assert.equal(summarize(stateFrom({ ...idleStatusUpdate(), ...prediction(412) })).rangeAtEndOfChargeKm, null);
+});
+
 test('altes Format: Zahlen werden zu Enum-Namen, Meilen zu Kilometern', () => {
   const state = new VehicleState(VIN);
   const changed = state.applyVep(

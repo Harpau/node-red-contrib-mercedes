@@ -188,7 +188,13 @@ wichtigsten Werte; was das Fahrzeug nicht oder nicht gültig meldet, ist `null`.
 | `chargingPowerKw` | Ladeleistung in kW |
 | `endOfCharge` | voraussichtliches Ladeende als ISO-Zeitpunkt |
 | `minutesRemaining` | Minuten bis zum Ladeende |
+| `rangeAtEndOfChargeKm` | Reichweite in Kilometern, die das Fahrzeug für das Ladeende vorhersagt |
 | `pluggedIn` | `true`, wenn ein Ladekabel steckt |
+| `cableLocked` | `true`, wenn das Ladekabel am Fahrzeug verriegelt ist |
+| `chargingPowerLimitKw` | Begrenzung der Ladeleistung in kW; ohne Begrenzung `null` |
+| `chargingRestrictions` | Gründe einer begrenzten Ladeleistung als Liste, z. B. `ECO_CHARGING_ACTIVE`; ohne Begrenzung leer |
+| `chargingError` | Ladefehler, z. B. `AUTHORIZATION_FAILED` oder `REPLUG_CHARGING_CABLE`; ohne Fehler `null` |
+| `batteryConditioningActive` | `true`, während die Batterie für das Laden oder die Fahrt geheizt oder gekühlt wird |
 | `selectedChargeProgram` | z. B. `DEFAULT`, `HOME`, `WORK` |
 | `odometerKm` | Kilometerstand |
 | `ignition` | `LOCK`, `OFF`, `ACCESSORY`, `ON` oder `START` |
@@ -216,15 +222,21 @@ Weitere Werte:
 | Feld | Bedeutung |
 |---|---|
 | `preconditioningActive` | `true`, während die Vorklimatisierung läuft |
+| `preconditioningError` | Fehler der Vorklimatisierung, z. B. `OPEN_WINDOWS_DOORS` oder `ENERGY_BUDGET_LOW`; ohne Fehler `null` |
+| `targetTemperature` | Zieltemperatur der Klimatisierung in Grad Celsius je Zone, etwa `{ "frontLeft": 22, "frontRight": 21.5 }`; enthält nur die Zonen, die das Fahrzeug meldet |
+| `preconditioningSeats` | Sitzheizung bei der Vorklimatisierung je Sitz (`frontLeft`, `frontRight`, `rearLeft`, `rearRight`): `true` oder `false` |
+| `departureTime`, `departureTimeMode` | eingestellte Abfahrtszeit wie `07:30`, ohne eingeschaltete Abfahrtszeit `null`; ihr Modus, z. B. `INACTIVE`, `ADHOC_ACTIVE` oder `WEEKLYSET_ACTIVE` |
 | `alarmArmed`, `alarmActive` | Alarmanlage scharf; Alarm gerade ausgelöst |
 | `lastAlarm`, `lastAlarmReason` | Zeitpunkt und Auslöser des letzten Alarms, z. B. `DOOR_REAR_LEFT` |
+| `interiorProtectionSelected`, `interiorProtectionActive` | Innenraumschutz gewählt; `Active` ist `true`, solange er überwacht |
+| `towProtectionSelected`, `towProtectionActive` | dasselbe für den Abschleppschutz |
 | `tirePressure` | Reifendruck in bar je Reifen (`frontLeft`, `frontRight`, `rearLeft`, `rearRight`) |
 | `tireWarning` | `true`, wenn eine Reifenwarnung anliegt |
 | `warnings` | `brakeFluid`, `brakeLiningWear` und `washWater`: jeweils `true`, wenn die Warnung anliegt |
 | `starterBattery` | Zustand der Starterbatterie: `GREEN`, `YELLOW` oder `RED` |
 | `awake` | `true`, solange das Fahrzeug eine Datenverbindung hält; `false` im Ruhezustand |
 | `trip` | Fahrtdaten seit Start (`sinceStart`) und seit dem Zurücksetzen (`sinceReset`): `distanceKm`, `drivenMinutes`, `averageSpeedKmh`, `consumptionKwhPer100Km` |
-| `serviceDays` | Tage bis zum nächsten Service |
+| `serviceDays`, `serviceKm` | Tage und Kilometer bis zum nächsten Service |
 | `position` | Standort mit `latitude`, `longitude` und `heading`; nur auf Wunsch, siehe unten |
 
 Der Standort ist standardmäßig nicht enthalten. Im Fahrzeug-Node schaltet ihn die Option
@@ -332,7 +344,11 @@ Ladeende). Laden an Gleichstrom und der vorhergesagte Endzeitpunkt neuerer Model
 bisher nur anhand des Schemas und der Logik von mbapi2020 nachgebildet. Dasselbe gilt für
 Verriegelung, Türen, Fenster und die weiteren Werte im älteren Datenformat sowie für
 geöffnete Türen und Fenster; mit echten Daten geprüft ist hier der verriegelte,
-geschlossene Zustand.
+geschlossene Zustand. Zieltemperaturen, Sitzheizung, Abfahrtszeit, Innenraum- und
+Abschleppschutz und die Kabelverriegelung sind mit echten Daten geprüft. Nur anhand des
+Schemas und der Logik von mbapi2020 nachgebildet sind die Listen der Ladebuchsen und
+Ladeklappen neuerer Modelle, die vorhergesagte Reichweite, die Begrenzung der
+Ladeleistung, die Batterie-Vorkonditionierung und der Plattrollwarner.
 
 ## Lizenz und Herkunft
 
