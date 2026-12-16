@@ -227,12 +227,20 @@ jobs:
           fi
           rm -rf .upstream-sync
 
-          # Aus dem Protokoll der Sitzung nur die Kennzahlen, nicht der Inhalt.
+          # Aus dem Protokoll der Sitzung kommt ins Artefakt, was zum Nachvollziehen nötig ist:
+          # Kennzahlen, abgelehnte Aufrufe, Claudes Schlusswort und die Liste seiner Aufrufe
+          # (Werkzeug und Ziel, ohne Dateiinhalte).
           if [ -n "$EXECUTION_FILE" ] && [ -s "$EXECUTION_FILE" ]; then
             jq '[.[] | select(.type == "result")] | last
-                | {subtype, is_error, num_turns, duration_ms, total_cost_usd}' \
+                | {subtype, is_error, num_turns, duration_ms, total_cost_usd,
+                   denied: [(.permission_denials // [])[] | {tool: .tool_name, input: (.tool_input | tostring | .[0:1500])}]}' \
               "$EXECUTION_FILE" > "$RUNNER_TEMP/sync/claude-result.json" || true
-            jq -r '"Claude: \(.num_turns // "?") Schritte, \(((.duration_ms // 0) / 60000) | floor) Minuten, \(.total_cost_usd // "?") USD"' \
+            jq -r '[.[] | select(.type == "result")] | last | .result // ""' \
+              "$EXECUTION_FILE" > "$RUNNER_TEMP/sync/claude-final.md" || true
+            jq -r '.[] | select(.type == "assistant") | .message.content[]? | select(.type == "tool_use")
+                   | [.name, ((.input.file_path // .input.path // .input.pattern // .input.command // "") | tostring | .[0:200])] | @tsv' \
+              "$EXECUTION_FILE" > "$RUNNER_TEMP/sync/claude-tools.tsv" || true
+            jq -r '"Claude: \(.num_turns // "?") Schritte, \(((.duration_ms // 0) / 60000) | floor) Minuten, \(.total_cost_usd // "?") USD, \(.denied | length) abgelehnte Aufrufe"' \
               "$RUNNER_TEMP/sync/claude-result.json" || true
           fi
 
