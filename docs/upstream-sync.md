@@ -77,7 +77,9 @@ Nicht übernommen wird:
    mbapi2020. Erst die entsprechende Stelle suchen (die Zuordnung nennt die Datei), dann
    prüfen, ob das Verhalten dort fehlt, anders gelöst oder schon vorhanden ist.
 2. **Jede übernommene Änderung bekommt einen Test.** Die Tests laufen ohne Netzwerk, gegen
-   nachgebildete Server; `npm test` muss am Ende fehlerfrei durchlaufen.
+   nachgebildete Server; `npm test` muss am Ende fehlerfrei durchlaufen. Das gilt auch für
+   eine Fehlerbehebung, deren Verhalten es hier schon gibt: Deckt noch kein Test es ab,
+   hält ein neuer Test es fest. So ist „schon vorhanden" belegt und bleibt es.
 3. **Keine Anfragen an Mercedes.** Live-Tests am Fahrzeug macht der Maintainer, gebündelt
    über eine Verbindung, weil Mercedes viele Verbindungen mit HTTP 429 sperrt.
 4. **Stil wie im umgebenden Code:** Kommentare und Meldungen auf Deutsch, Bezeichner auf

@@ -203,8 +203,10 @@ jobs:
             1. Geh die Commits durch, die der Bericht mit Konstanten, Logik oder „nicht zugeordnet"
                markiert. Entscheide je Änderung nach docs/upstream-sync.md, ob und wie sie hierher
                gehört. Prüfe zuerst, ob es das Verhalten hier schon gibt.
-            2. Übernimm, was zu übernehmen ist, und ergänze dazu Tests. Für eine Datei ohne Zuordnung
-               ergänzt du eine Regel in tools/upstream-map.json.
+            2. Übernimm, was zu übernehmen ist, und ergänze dazu Tests. Gibt es das Verhalten einer
+               Fehlerbehebung hier schon und deckt noch kein Test es ab, ergänzt du einen Test, der
+               es festhält; der Maintainer kann „schon vorhanden" sonst nicht nachprüfen. Für eine
+               Datei ohne Zuordnung ergänzt du eine Regel in tools/upstream-map.json.
             3. Lass die Tests laufen, bis sie fehlerfrei sind. Zum Ausführen freigegeben sind
                `npm test` und `node --test <Datei>`, jeweils ohne Pipes, Umleitungen oder angehängte
                Befehle. Befehle, die nur lesen (etwa `ls` oder `grep`), gehen ebenfalls. Alles, was
