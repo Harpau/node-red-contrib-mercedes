@@ -1,0 +1,147 @@
+<script type="text/javascript">
+    RED.nodes.registerType('mercedes-command', {
+        category: 'mercedes',
+        color: '#C7D2DC',
+        icon: 'font-awesome/fa-sliders',
+        align: 'right',
+        defaults: {
+            name: { value: '' },
+            account: { value: '', type: 'mercedes-account', required: true },
+            vin: {
+                value: '',
+                validate: function (value) {
+                    const vin = String(value || '').trim();
+                    return vin === '' || /^[A-Za-z0-9]{17}$/.test(vin);
+                },
+            },
+            command: { value: 'maxSoc', required: true },
+            maxSoc: {
+                value: '',
+                validate: function (value) {
+                    const text = String(value === undefined || value === null ? '' : value).trim();
+                    return text === '' || (/^\d+$/.test(text) && Number(text) >= 0 && Number(text) <= 100);
+                },
+            },
+            program: { value: '' },
+        },
+        inputs: 1,
+        outputs: 1,
+        paletteLabel: function () {
+            return this._('mercedes-command.label.palette');
+        },
+        label: function () {
+            if (this.name) return this.name;
+            const key = 'mercedes-command.command.' + this.command;
+            const text = this._(key);
+            return text === key ? this._('mercedes-command.label.palette') : text;
+        },
+        labelStyle: function () {
+            return this.name ? 'node_label_italic' : '';
+        },
+        oneditprepare: function () {
+            const node = this;
+
+            // Je nach Befehl nur die passenden Felder zeigen.
+            function updateRows() {
+                const command = $('#node-input-command').val();
+                $('.mercedes-command-row-maxSoc').toggle(command === 'maxSoc' || command === 'chargeProgram');
+                $('.mercedes-command-row-program').toggle(command === 'maxSoc' || command === 'chargeProgram');
+                $('.mercedes-command-tip').hide();
+                $('.mercedes-command-tip-' + command).show();
+                $('#node-input-program option[value=""]').text(
+                    node._('mercedes-command.program.' + (command === 'chargeProgram' ? 'from-message' : 'keep')),
+                );
+                $('#node-input-maxSoc').attr(
+                    'placeholder',
+                    node._('mercedes-command.placeholder.' + (command === 'chargeProgram' ? 'max-soc-keep' : 'max-soc-message')),
+                );
+            }
+            $('#node-input-command').on('change', updateRows);
+            updateRows();
+
+            $('#node-input-vin-lookup').on('click', function () {
+                const button = $(this);
+                const account = $('#node-input-account').val();
+                if (!account || account === '_ADD_') {
+                    RED.notify(node._('mercedes-command.editor.select-account'), 'warning');
+                    return;
+                }
+                button.addClass('disabled');
+                $.getJSON('mercedes/accounts/' + encodeURIComponent(account) + '/vehicles')
+                    .done(function (vehicles) {
+                        if (!vehicles.length) {
+                            RED.notify(node._('mercedes-command.editor.no-vehicles'), 'warning');
+                            return;
+                        }
+                        const source = vehicles.map(function (vehicle) {
+                            let label = vehicle.vin;
+                            if (vehicle.model) label += ' – ' + vehicle.model;
+                            if (vehicle.licensePlate) label += ' (' + vehicle.licensePlate + ')';
+                            return { value: vehicle.vin, label: label };
+                        });
+                        $('#node-input-vin')
+                            .autocomplete({
+                                source: source,
+                                minLength: 0,
+                                close: function () {
+                                    $('#node-input-vin').autocomplete('destroy');
+                                },
+                            })
+                            .autocomplete('search', '');
+                    })
+                    .fail(function (xhr) {
+                        const key = xhr.status === 404 ? 'deploy-first' : 'lookup-failed';
+                        const detail = xhr.status !== 404 && xhr.responseJSON && xhr.responseJSON.error;
+                        RED.notify(node._('mercedes-command.editor.' + key) + (detail ? ' ' + detail : ''), 'error');
+                    })
+                    .always(function () {
+                        button.removeClass('disabled');
+                    });
+            });
+        },
+    });
+</script>
+
+<script type="text/html" data-template-name="mercedes-command">
+    <div class="form-row">
+        <label for="node-input-name"><i class="fa fa-tag"></i> <span data-i18n="node-red:common.label.name"></span></label>
+        <input type="text" id="node-input-name" data-i18n="[placeholder]node-red:common.label.name">
+    </div>
+    <div class="form-row">
+        <label for="node-input-account"><i class="fa fa-user"></i> <span data-i18n="mercedes-command.label.account"></span></label>
+        <input type="text" id="node-input-account">
+    </div>
+    <div class="form-row">
+        <label for="node-input-vin"><i class="fa fa-car"></i> <span data-i18n="mercedes-command.label.vin"></span></label>
+        <input type="text" id="node-input-vin" style="width: calc(70% - 44px);" data-i18n="[placeholder]mercedes-command.placeholder.vin">
+        <a id="node-input-vin-lookup" class="red-ui-button" data-i18n="[title]mercedes-command.label.lookup"><i class="fa fa-search"></i></a>
+    </div>
+    <div class="form-row">
+        <label for="node-input-command"><i class="fa fa-sliders"></i> <span data-i18n="mercedes-command.label.command"></span></label>
+        <select id="node-input-command" style="width: 70%;">
+            <option value="maxSoc" data-i18n="mercedes-command.command.maxSoc"></option>
+            <option value="chargeProgram" data-i18n="mercedes-command.command.chargeProgram"></option>
+            <option value="preconditioningStart" data-i18n="mercedes-command.command.preconditioningStart"></option>
+            <option value="preconditioningStop" data-i18n="mercedes-command.command.preconditioningStop"></option>
+            <option value="msg" data-i18n="mercedes-command.command.msg"></option>
+        </select>
+    </div>
+    <div class="form-row mercedes-command-row-program">
+        <label for="node-input-program"><i class="fa fa-list"></i> <span data-i18n="mercedes-command.label.program"></span></label>
+        <select id="node-input-program" style="width: 70%;">
+            <option value=""></option>
+            <option value="DEFAULT" data-i18n="mercedes-command.program.DEFAULT"></option>
+            <option value="HOME" data-i18n="mercedes-command.program.HOME"></option>
+            <option value="WORK" data-i18n="mercedes-command.program.WORK"></option>
+        </select>
+    </div>
+    <div class="form-row mercedes-command-row-maxSoc">
+        <label for="node-input-maxSoc"><i class="fa fa-battery-three-quarters"></i> <span data-i18n="mercedes-command.label.max-soc"></span></label>
+        <input type="text" id="node-input-maxSoc" style="width: 70%;">
+    </div>
+    <div class="form-tips mercedes-command-tip mercedes-command-tip-maxSoc" data-i18n="[html]mercedes-command.tip.maxSoc"></div>
+    <div class="form-tips mercedes-command-tip mercedes-command-tip-chargeProgram" data-i18n="[html]mercedes-command.tip.chargeProgram"></div>
+    <div class="form-tips mercedes-command-tip mercedes-command-tip-preconditioningStart" data-i18n="[html]mercedes-command.tip.preconditioning"></div>
+    <div class="form-tips mercedes-command-tip mercedes-command-tip-preconditioningStop" data-i18n="[html]mercedes-command.tip.preconditioning"></div>
+    <div class="form-tips mercedes-command-tip mercedes-command-tip-msg" data-i18n="[html]mercedes-command.tip.msg"></div>
+</script>

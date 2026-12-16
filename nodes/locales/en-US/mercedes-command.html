@@ -1,0 +1,22 @@
+<script type="text/html" data-help-name="mercedes-command">
+    <p>Sends a command to a Mercedes-Benz electric vehicle: set the charge limit, select a charge program, start or stop preconditioning.</p>
+    <h3>Inputs</h3>
+    <dl class="message-properties">
+        <dt class="optional">payload <span class="property-type">number | string | object</span></dt>
+        <dd>The value of the command, unless it is set in the node: the charge limit in percent for <i>set charge limit</i>, the name of the program (<code>DEFAULT</code>, <code>HOME</code>, <code>WORK</code>) for <i>select charge program</i>. As an object, <code>{value, program}</code> or <code>{program, maxSoc}</code> are accepted.</dd>
+        <dt class="optional">command <span class="property-type">string</span></dt>
+        <dd>Only for <i>from msg.command</i>: <code>maxSoc</code>, <code>chargeProgram</code>, <code>preconditioningStart</code> or <code>preconditioningStop</code>.</dd>
+    </dl>
+    <h3>Outputs</h3>
+    <dl class="message-properties">
+        <dt>payload <span class="property-type">object</span></dt>
+        <dd>The result once the vehicle has confirmed the command: <code>{command, vin, requestId, state: "FINISHED", type, timestamp}</code>.</dd>
+        <dt>topic <span class="property-type">string</span></dt>
+        <dd>The VIN, unless the incoming message already has a topic.</dd>
+    </dl>
+    <h3>Details</h3>
+    <p>Every incoming message triggers the command. The confirmation usually takes a few seconds, longer if the vehicle is asleep; the node waits up to two minutes. The changed values then show up at the vehicle node.</p>
+    <p>If the command fails, the node sends nothing and reports an error that a Catch node can handle. This applies to invalid values, to commands the vehicle does not support, to a rejection by the vehicle and to a missing confirmation. Without a confirmation, the command may still be carried out.</p>
+    <p>Only one command runs per vehicle at a time; another one is rejected meanwhile. The vehicle itself states which values are valid, for the charge limit usually 50 to 100 % in steps of 10.</p>
+    <p>With the VIN left empty, the node uses the vehicle of the account if there is only one.</p>
+</script>

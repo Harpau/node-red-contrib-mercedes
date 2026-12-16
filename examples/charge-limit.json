@@ -1,0 +1,131 @@
+[
+    {
+        "id": "mercedes-command-tab",
+        "type": "tab",
+        "label": "Mercedes Ladegrenze",
+        "info": "Setzt die Ladegrenze auf den Wert der Inject-Nodes und zeigt das Ergebnis.\n\nVor dem Deploy im Konto-Node E-Mail und Passwort eintragen."
+    },
+    {
+        "id": "mercedes-command-account",
+        "type": "mercedes-account",
+        "name": "Mercedes me",
+        "region": "Europe",
+        "timeZone": "",
+        "reconnectDelay": 60
+    },
+    {
+        "id": "mercedes-command-inject-80",
+        "type": "inject",
+        "z": "mercedes-command-tab",
+        "name": "80 %",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "80",
+        "payloadType": "num",
+        "x": 130,
+        "y": 100,
+        "wires": [
+            [
+                "mercedes-command-node"
+            ]
+        ]
+    },
+    {
+        "id": "mercedes-command-inject-100",
+        "type": "inject",
+        "z": "mercedes-command-tab",
+        "name": "100 %",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "100",
+        "payloadType": "num",
+        "x": 130,
+        "y": 160,
+        "wires": [
+            [
+                "mercedes-command-node"
+            ]
+        ]
+    },
+    {
+        "id": "mercedes-command-node",
+        "type": "mercedes-command",
+        "z": "mercedes-command-tab",
+        "name": "",
+        "account": "mercedes-command-account",
+        "vin": "",
+        "command": "maxSoc",
+        "maxSoc": "",
+        "program": "",
+        "x": 340,
+        "y": 130,
+        "wires": [
+            [
+                "mercedes-command-debug"
+            ]
+        ]
+    },
+    {
+        "id": "mercedes-command-debug",
+        "type": "debug",
+        "z": "mercedes-command-tab",
+        "name": "Ergebnis",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "x": 540,
+        "y": 130,
+        "wires": []
+    },
+    {
+        "id": "mercedes-command-catch",
+        "type": "catch",
+        "z": "mercedes-command-tab",
+        "name": "",
+        "scope": [
+            "mercedes-command-node"
+        ],
+        "uncaught": false,
+        "x": 340,
+        "y": 200,
+        "wires": [
+            [
+                "mercedes-command-error"
+            ]
+        ]
+    },
+    {
+        "id": "mercedes-command-error",
+        "type": "debug",
+        "z": "mercedes-command-tab",
+        "name": "Fehler",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "error",
+        "targetType": "msg",
+        "x": 530,
+        "y": 200,
+        "wires": []
+    }
+]

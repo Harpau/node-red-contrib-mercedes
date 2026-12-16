@@ -1,0 +1,22 @@
+<script type="text/html" data-help-name="mercedes-command">
+    <p>Sendet einen Befehl an ein Mercedes-Benz-Elektrofahrzeug: Ladegrenze setzen, Ladeprogramm wählen, Vorklimatisierung starten oder stoppen.</p>
+    <h3>Eingang</h3>
+    <dl class="message-properties">
+        <dt class="optional">payload <span class="property-type">number | string | object</span></dt>
+        <dd>Der Wert des Befehls, sofern er nicht im Node eingetragen ist: die Ladegrenze in Prozent bei <i>Ladegrenze setzen</i>, der Name des Programms (<code>DEFAULT</code>, <code>HOME</code>, <code>WORK</code>) bei <i>Ladeprogramm wählen</i>. Als Objekt sind <code>{value, program}</code> bzw. <code>{program, maxSoc}</code> möglich.</dd>
+        <dt class="optional">command <span class="property-type">string</span></dt>
+        <dd>Nur bei <i>aus msg.command</i>: <code>maxSoc</code>, <code>chargeProgram</code>, <code>preconditioningStart</code> oder <code>preconditioningStop</code>.</dd>
+    </dl>
+    <h3>Ausgang</h3>
+    <dl class="message-properties">
+        <dt>payload <span class="property-type">object</span></dt>
+        <dd>Das Ergebnis, sobald das Fahrzeug den Befehl bestätigt hat: <code>{command, vin, requestId, state: "FINISHED", type, timestamp}</code>.</dd>
+        <dt>topic <span class="property-type">string</span></dt>
+        <dd>Die VIN, sofern die eingehende Nachricht kein eigenes Topic hat.</dd>
+    </dl>
+    <h3>Details</h3>
+    <p>Jede eingehende Nachricht löst den Befehl aus. Die Bestätigung dauert meist einige Sekunden, bei einem ruhenden Fahrzeug auch länger; der Node wartet bis zu zwei Minuten. Die geänderten Werte erscheinen anschließend am Fahrzeug-Node.</p>
+    <p>Scheitert der Befehl, gibt der Node nichts aus und meldet einen Fehler, den ein Catch-Node abfangen kann. Das gilt für ungültige Werte, für Befehle, die das Fahrzeug nicht unterstützt, für eine Ablehnung durch das Fahrzeug und für eine ausbleibende Bestätigung. Bleibt die Bestätigung aus, kann der Befehl trotzdem noch ausgeführt werden.</p>
+    <p>Je Fahrzeug läuft immer nur ein Befehl; ein weiterer wird währenddessen abgelehnt. Welche Werte gültig sind, nennt das Fahrzeug selbst, bei der Ladegrenze meist 50 bis 100 % in Zehnerschritten.</p>
+    <p>Bleibt die VIN leer, gilt das Fahrzeug des Kontos, sofern es nur eines gibt.</p>
+</script>

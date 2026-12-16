@@ -10,8 +10,9 @@ const helper = require('node-red-node-test-helper');
 
 const accountNode = require('../nodes/mercedes-account');
 const vehicleNode = require('../nodes/mercedes-vehicle');
+const commandNode = require('../nodes/mercedes-command');
 const { MercedesClient } = require('../lib');
-const { PushMessage } = require('../lib/proto');
+const { PushMessage, ClientMessage, toPlainObject } = require('../lib/proto');
 const { createLoginServer, createToken, createSocketServer, waitFor } = require('./helpers');
 
 const VIN = 'TESTVIN0000000001';
@@ -34,7 +35,26 @@ const FAST = {
   authRetryMs: 60_000,
 };
 
+const FAST_COMMANDS = { timeoutMs: 400, holdMs: 2_000, stateWaitMs: 250, connectTimeoutMs: 1_000 };
+const NODES = [accountNode, vehicleNode, commandNode];
+
 const meta = { timestamp: { seconds: 1797350000 } };
+
+const MAX_SOC_PARAMETER = { parameterName: 'MAX_SOC', minValue: 50, maxValue: 100, steps: 10 };
+const COMMAND_CAPABILITIES = {
+  commands: [
+    {
+      commandName: 'CHARGE_PROGRAM_CONFIGURE',
+      isAvailable: true,
+      parameters: [
+        { parameterName: 'CHARGE_PROGRAM', allowedEnums: ['DEFAULT_CHARGEPROGRAM', 'HOME_CHARGEPROGRAM', 'WORK_CHARGEPROGRAM'] },
+        MAX_SOC_PARAMETER,
+      ],
+    },
+    { commandName: 'ZEV_PRECONDITIONING_START', isAvailable: true, parameters: [] },
+    { commandName: 'ZEV_PRECONDITIONING_STOP', isAvailable: true, parameters: [] },
+  ],
+};
 
 function statusUpdate(vin, attributes, fullUpdate = false) {
   return Buffer.from(
@@ -64,9 +84,43 @@ const fullUpdate = (vin = VIN, soc = 78) =>
   );
 
 /** Startet einen lokalen WebSocket-Server und lässt die Nodes dagegen arbeiten. */
-async function setup(t, { flow, credentials = {}, token = createToken(), tokenExtra = {}, loginRoutes = {} }) {
+async function setup(
+  t,
+  { flow, credentials = {}, token = createToken(), tokenExtra = {}, loginRoutes = {}, commandAnswer = () => ({ states: ['FINISHED'] }) },
+) {
   const server = await createSocketServer();
+  // Der Server beantwortet Befehle mit den Statusmeldungen aus `commandAnswer`.
+  const commandRequests = [];
+  server.wss.on('connection', (ws) => {
+    ws.on('message', (data) => {
+      const request = toPlainObject(ClientMessage.decode(data)).commandRequest;
+      if (!request) return;
+      commandRequests.push(request);
+      const answer = commandAnswer(request);
+      for (const state of answer.states) {
+        const status = { process_id: 1, request_id: request.request_id, state };
+        if (state === 'FAILED') status.errors = answer.errors ?? [];
+        ws.send(
+          Buffer.from(
+            PushMessage.encode(
+              PushMessage.fromObject({
+                apptwin_command_status_updates_by_vin: {
+                  sequence_number: 50 + commandRequests.length,
+                  updates_by_vin: { [request.vin]: { vin: request.vin, updates_by_pid: { 1: status } } },
+                },
+              }),
+            ).finish(),
+          ),
+        );
+      }
+    });
+  });
   const fetchImpl = createLoginServer({
+    [`GET /v1/vehicle/${VIN}/capabilities/commands`]: () => ({ status: 200, body: COMMAND_CAPABILITIES }),
+    [`GET /v1/vehicle/${VIN}/capabilities`]: () => ({
+      status: 200,
+      body: { features: { precondNow: true }, vehicle: { headUnitType: 'NTG7' } },
+    }),
     'GET /v2/vehicles': () => ({
       status: 200,
       body: {
@@ -82,7 +136,13 @@ async function setup(t, { flow, credentials = {}, token = createToken(), tokenEx
     ...loginRoutes,
   });
   accountNode.setClientFactory(
-    (options) => new MercedesClient({ ...options, fetchImpl, socket: { ...options.socket, url: server.url, ...FAST } }),
+    (options) =>
+      new MercedesClient({
+        ...options,
+        fetchImpl,
+        socket: { ...options.socket, url: server.url, ...FAST },
+        commands: FAST_COMMANDS,
+      }),
   );
 
   fs.rmSync(path.join(userDir, 'mercedes'), { recursive: true, force: true });
@@ -97,12 +157,20 @@ async function setup(t, { flow, credentials = {}, token = createToken(), tokenEx
     await server.close();
   });
 
-  await helper.load([accountNode, vehicleNode], flow, credentials);
+  await helper.load(NODES, flow, credentials);
 
   const messages = [];
   const out = helper.getNode('out');
   out?.on('input', (msg) => messages.push(msg));
-  return { server, fetchImpl, messages, vehicle: helper.getNode('veh'), account: helper.getNode('acc') };
+  return {
+    server,
+    fetchImpl,
+    messages,
+    commandRequests,
+    vehicle: helper.getNode('veh'),
+    command: helper.getNode('cmd'),
+    account: helper.getNode('acc'),
+  };
 }
 
 const baseFlow = (vehicle = {}) => [
@@ -306,7 +374,11 @@ test('abgelehnte Zugangsdaten werden nur einmal gesendet', async (t) => {
 
 test('ein Fahrzeug-Node ohne Konto meldet das im Status', async (t) => {
   t.after(() => helper.unload());
-  await helper.load([accountNode, vehicleNode], [{ id: 'veh', type: 'mercedes-vehicle', account: '', vin: '' }]);
+  await helper.load(NODES, [
+    { id: 'veh', type: 'mercedes-vehicle', account: '', vin: '' },
+    { id: 'cmd', type: 'mercedes-command', account: '', vin: '', command: 'maxSoc' },
+  ]);
+  helper.getNode('cmd').receive({ payload: 80 });
   // Der Node bleibt funktionslos, wirft aber keinen Fehler.
   helper.getNode('veh').receive({ payload: true });
   await pause(20);
@@ -322,4 +394,120 @@ test('beim Löschen des Konto-Nodes verschwindet sein Token', async (t) => {
 
   assert.ok(!fs.existsSync(tokenFile('acc')));
   await waitFor(() => server.wss.clients.size === 0, { label: 'Verbindung getrennt' });
+});
+
+const commandFlow = (command = {}) => [
+  { id: 'acc', type: 'mercedes-account', name: 'Konto', region: 'Europe', timeZone: 'Europe/Berlin', reconnectDelay: 60 },
+  { id: 'cmd', type: 'mercedes-command', account: 'acc', vin: '', command: 'maxSoc', maxSoc: '', program: '', wires: [['out']], ...command },
+  { id: 'out', type: 'helper' },
+];
+
+/** Sammelt Status und Fehler des Befehls-Nodes. */
+function watch(node) {
+  const statuses = [];
+  const errors = [];
+  node.on('call:status', (call) => statuses.push(call.args[0]));
+  node.on('call:error', (call) => errors.push(call.args[0]));
+  return { statuses, errors };
+}
+
+test('der Befehls-Node setzt die Ladegrenze aus msg.payload und gibt das Ergebnis aus', async (t) => {
+  const { server, messages, command, commandRequests, account } = await setup(t, { flow: commandFlow() });
+  const { statuses } = watch(command);
+  await connected(server);
+  // Der Zustand nennt das gewählte Programm, das beim Setzen der Grenze erhalten bleibt.
+  server.connections[0].send(fullUpdate());
+  await waitFor(() => account.client.vehicles.has(VIN), { label: 'Fahrzeugzustand' });
+
+  command.receive({ payload: 90, marker: 7 });
+  await waitFor(() => messages.length === 1, { label: 'Ergebnis des Befehls' });
+
+  // Ohne eingetragene VIN gilt das einzige Fahrzeug des Kontos.
+  assert.equal(commandRequests.length, 1);
+  assert.equal(commandRequests[0].vin, VIN);
+  assert.deepEqual(commandRequests[0].charge_program_configure, { max_soc: { value: 90 } });
+
+  assert.equal(messages[0].marker, 7);
+  assert.equal(messages[0].topic, VIN);
+  assert.equal(messages[0].payload.command, 'maxSoc');
+  assert.equal(messages[0].payload.state, 'FINISHED');
+  assert.equal(messages[0].payload.vin, VIN);
+  assert.equal(statuses[0].fill, 'blue');
+  assert.equal(statuses.at(-1).fill, 'green');
+});
+
+test('im Befehls-Node eingetragene Werte haben Vorrang vor der Nachricht', async (t) => {
+  const { server, messages, command, commandRequests } = await setup(t, {
+    flow: commandFlow({ vin: VIN.toLowerCase(), maxSoc: '70', program: 'HOME' }),
+  });
+  await connected(server);
+
+  command.receive({ payload: 100 });
+  await waitFor(() => messages.length === 1, { label: 'Ergebnis des Befehls' });
+
+  assert.deepEqual(commandRequests[0].charge_program_configure, {
+    charge_program: 'HOME_CHARGE_PROGRAM',
+    max_soc: { value: 70 },
+  });
+});
+
+test('der Befehls-Node wählt ein Ladeprogramm und nimmt Objekte als payload', async (t) => {
+  const { server, messages, command, commandRequests } = await setup(t, {
+    flow: commandFlow({ command: 'chargeProgram' }),
+  });
+  await connected(server);
+
+  command.receive({ payload: 'work' });
+  await waitFor(() => messages.length === 1, { label: 'erstes Ergebnis' });
+  command.receive({ payload: { program: 'HOME', maxSoc: 60 } });
+  await waitFor(() => messages.length === 2, { label: 'zweites Ergebnis' });
+
+  assert.equal(commandRequests[0].charge_program_configure.charge_program, 'WORK_CHARGE_PROGRAM');
+  assert.deepEqual(commandRequests[1].charge_program_configure, {
+    charge_program: 'HOME_CHARGE_PROGRAM',
+    max_soc: { value: 60 },
+  });
+  assert.equal(messages[1].payload.command, 'chargeProgram');
+});
+
+test('der Befehl kann aus msg.command kommen', async (t) => {
+  const { server, messages, command, commandRequests } = await setup(t, { flow: commandFlow({ command: 'msg' }) });
+  const { errors } = watch(command);
+  await connected(server);
+
+  command.receive({ command: 'preconditioningStart' });
+  await waitFor(() => messages.length === 1, { label: 'Ergebnis des Befehls' });
+  assert.equal(commandRequests[0].command, 'zev_preconditioning_start');
+  assert.equal(messages[0].payload.command, 'preconditioningStart');
+
+  command.receive({ command: 'tuerenOeffnen' });
+  await waitFor(() => errors.length === 1, { label: 'Fehler bei unbekanntem Befehl' });
+  // Der Test-Helfer lädt keine Übersetzungen; dort erscheint statt des Textes dessen Schlüssel.
+  assert.match(String(errors[0]), /unknown-command|tuerenOeffnen/);
+  assert.equal(commandRequests.length, 1);
+});
+
+test('ungültige Werte und abgelehnte Befehle enden als Fehler ohne Ausgabe', async (t) => {
+  const { server, messages, command, commandRequests } = await setup(t, {
+    flow: commandFlow({ program: 'DEFAULT' }),
+    commandAnswer: () => ({ states: ['PROCESSING', 'FAILED'], errors: [{ code: 'RIS_1', message: 'nicht möglich' }] }),
+  });
+  const { statuses, errors } = watch(command);
+  await connected(server);
+
+  // Ungültige Ladegrenze: Es wird nichts gesendet.
+  command.receive({ payload: 85 });
+  await waitFor(() => errors.length === 1, { label: 'Fehler bei ungültigem Wert' });
+  assert.equal(commandRequests.length, 0);
+  assert.equal(errors[0].code, 'INVALID');
+
+  // Gültiger Wert, aber das Fahrzeug lehnt ab.
+  command.receive({ payload: 80 });
+  await waitFor(() => errors.length === 2, { label: 'Fehler bei Ablehnung' });
+  assert.equal(commandRequests.length, 1);
+  assert.equal(errors[1].code, 'FAILED');
+  assert.match(errors[1].message, /RIS_1: nicht möglich/);
+
+  assert.equal(messages.length, 0);
+  assert.equal(statuses.at(-1).fill, 'red');
 });

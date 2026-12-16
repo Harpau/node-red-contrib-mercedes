@@ -4,8 +4,9 @@ Node-RED-Nodes für Mercedes-Benz-Elektrofahrzeuge: Ladestand, Ladegrenze, Reich
 Ladedaten über die Schnittstelle der Mercedes-Benz-App. Das Protokoll ist aus
 [ReneNulschDE/mbapi2020](https://github.com/ReneNulschDE/mbapi2020) nach Node.js portiert.
 
-**Stand:** Die Nodes lesen Fahrzeugdaten aus. Befehle an das Fahrzeug (Ladegrenze setzen,
-Vorklimatisierung) sind noch nicht umgesetzt. Das Paket ist nicht auf npm veröffentlicht.
+**Stand:** Die Nodes lesen Fahrzeugdaten aus und senden vier Befehle: Ladegrenze setzen,
+Ladeprogramm wählen, Vorklimatisierung starten und stoppen. Das Paket ist nicht auf npm
+veröffentlicht.
 
 ## Wichtige Hinweise
 
@@ -40,9 +41,26 @@ Für die Entwicklung lässt sich stattdessen ein lokaler Checkout einbinden:
   eine eingehende Nachricht. Ohne VIN verarbeitet der Node alle Fahrzeuge des Kontos.
   Der Status unter dem Node zeigt Ladestand und Reichweite.
 
+- **mercedes befehl**: sendet bei jeder eingehenden Nachricht einen Befehl an das
+  Fahrzeug und gibt das Ergebnis aus, sobald das Fahrzeug ihn bestätigt hat. Der Wert
+  steht im Node oder kommt aus `msg.payload`. Scheitert der Befehl, meldet der Node einen
+  Fehler, den ein Catch-Node abfangen kann.
+
 Die Felder von `msg.payload` stehen unten unter [Fahrzeugzustand](#fahrzeugzustand) und
-in der Hilfe des Nodes. Ein Beispiel-Flow liegt im Editor unter
+in der Hilfe des Nodes. Beispiel-Flows liegen im Editor unter
 *Import → Beispiele → node-red-contrib-mercedes*.
+
+| Befehl | Wert | Hinweis |
+|---|---|---|
+| Ladegrenze setzen (`maxSoc`) | Prozentwert | gilt für das gewählte Ladeprogramm, sofern kein anderes genannt ist |
+| Ladeprogramm wählen (`chargeProgram`) | `DEFAULT`, `HOME` oder `WORK` | ohne Ladegrenze bleibt die bisherige Grenze des Programms |
+| Vorklimatisierung starten (`preconditioningStart`) | – | |
+| Vorklimatisierung stoppen (`preconditioningStop`) | – | |
+
+Welche Befehle und Werte ein Fahrzeug annimmt, nennt es selbst; die Nodes prüfen das vor
+dem Senden. Bei der Ladegrenze sind es meist 50 bis 100 % in Zehnerschritten. Je
+Fahrzeug läuft immer nur ein Befehl. Auf die Bestätigung wird bis zu zwei Minuten
+gewartet; bleibt sie aus, kann der Befehl trotzdem noch ausgeführt werden.
 
 Lehnt Mercedes die Zugangsdaten ab, sendet der Konto-Node sie bis zum nächsten Deploy
 nicht erneut, damit wiederholte Fehlversuche das Konto nicht sperren.
@@ -65,6 +83,8 @@ npm run login      # fragt E-Mail und Passwort ab, speichert nur das Token
 npm run vehicles   # listet die Fahrzeuge des Kontos
 npm run listen     # zeigt die Live-Daten, Ende mit Strg+C
 npm run record     # zeichnet 45 s geschwärzt nach recordings/ auf
+npm run command -- status       # zeigt, welche Befehle das Fahrzeug annimmt
+npm run command -- max-soc 80   # setzt die Ladegrenze, mit Rückfrage vor dem Senden
 ```
 
 Optionen werden nach `--` übergeben, zum Beispiel `npm run listen -- --seconds=120 --raw`.
@@ -75,6 +95,7 @@ Optionen werden nach `--` übergeben, zum Beispiel `npm run listen -- --seconds=
 | `vehicles` | `--full` zeigt VIN und Kennzeichen ungekürzt, `--raw` gibt die Rohdaten aus |
 | `listen` | `--seconds=N`, `--json` (Fahrzeugzustand als JSON), `--raw` (vollständige Nachrichten), `--full`, `--verbose` |
 | `record` | `--seconds=N` (Standard: 45) |
+| `command` | `status`, `max-soc <Prozent> [--program=HOME]`, `charge-program <Programm> [--max-soc=80]`, `precond-start`, `precond-stop`; `--vin=<VIN>` bei mehreren Fahrzeugen, `--yes` sendet ohne Rückfrage |
 
 Mitschnitte dienen als Vorlage für Testdaten. VINs werden durch Platzhalter ersetzt,
 Standortwerte entfernt und Nachrichten mit Kontodaten weggelassen. Kilometerstand,
@@ -94,6 +115,10 @@ selbst neu an; das ist für `listen` nützlich, falls Mercedes die Verbindung sp
   Stunden (UTC) Verbindungen aufgebaut hat. Mit hinterlegten Zugangsdaten meldet sich die
   Bibliothek dann neu an, was die Sperre in Europa aufhebt. Bleibt die Sperre bestehen
   oder fehlen Zugangsdaten, pausiert sie 6 Stunden und 5 Minuten.
+- Beobachtet wurde die Sperre außerdem nach rund 20 einzelnen Verbindungen innerhalb einer
+  Stunde (viele Aufrufe der Kommandozeilen-Werkzeuge hintereinander, dazu sieben Befehle).
+  Die Ursache ist nicht geklärt. Nach gut acht Stunden ohne Verbindungsversuch war die
+  Sperre aufgehoben.
 - Alle Zeiten lassen sich über die Option `socket` von `MercedesClient` ändern, siehe
   `DEFAULTS` in [lib/socket.js](lib/socket.js).
 
@@ -152,6 +177,26 @@ einem Neuaufbau der Verbindung nur Änderungen, der Stand bleibt deshalb im Spei
 einer anderen Zeitzone als das Fahrzeug (etwa in einem Container mit UTC), sollte die
 Option `timeZone: 'Europe/Berlin'` an `MercedesClient` übergeben werden.
 
+### Befehle
+
+```js
+const result = await client.executeCommand(vin, 'maxSoc', { value: 80 });
+// { command: 'maxSoc', vin, requestId, state: 'FINISHED', ... }
+```
+
+`executeCommand` kennt `maxSoc` (`{value, program}`), `chargeProgram` (`{program, maxSoc}`),
+`preconditioningStart` und `preconditioningStop`; `getAvailableCommands(vin)` nennt die
+Befehle, die das Fahrzeug annimmt. Die Live-Verbindung muss gestartet sein. Wartet sie
+gerade auf den nächsten Aufbau, wird für den Befehl sofort verbunden. Das Ereignis
+`command` meldet den Fortschritt. Fehler kommen als `CommandError` mit einem `code`:
+`UNSUPPORTED`, `INVALID`, `BUSY`, `NOT_CONNECTED`, `NO_STATE`, `TIMEOUT` oder `FAILED`
+(dann mit den Meldungen des Fahrzeugs in `errors`).
+
+Alle vier Befehle sind an einem echten Fahrzeug erprobt (Dezember 2026, Head-Unit NTG7):
+Das Fahrzeug bestätigte sie nach 1 bis 13 Sekunden und meldete den geänderten Wert meist
+schon vor der Bestätigung. Andere Fahrzeuge und die Befehlsvarianten für ältere
+Head-Units sind nur gegen einen nachgebildeten Server getestet.
+
 ### Abfrage ohne Live-Verbindung
 
 `client.rest.getWidgetAttributes(vin)` liefert einen kleinen Datensatz per REST, ohne
@@ -169,9 +214,11 @@ Ladeleistung und Ladeende fehlen dort.
 | [lib/socket.js](lib/socket.js) | WebSocket: Dekodierung, Bestätigungen, Wiederverbindung, Sperren |
 | [lib/proto.js](lib/proto.js) | Protobuf-Schema und Bestätigungsregeln |
 | [lib/vehicle-state.js](lib/vehicle-state.js) | Zusammenführen der Updates, einheitlicher Fahrzeugzustand |
+| [lib/commands.js](lib/commands.js) | Befehle an das Fahrzeug, Prüfung gegen dessen Fähigkeiten, Auswertung der Bestätigung |
 | [lib/client.js](lib/client.js) | `MercedesClient`, der Einstiegspunkt |
 | [nodes/mercedes-account.js](nodes/mercedes-account.js) | Konfigurations-Node: Konto, gemeinsame Verbindung, Token-Ablage |
 | [nodes/mercedes-vehicle.js](nodes/mercedes-vehicle.js) | Fahrzeug-Node: Ausgabe bei Änderung, bei jedem Update oder auf Anfrage |
+| [nodes/mercedes-command.js](nodes/mercedes-command.js) | Befehls-Node: sendet einen Befehl je eingehender Nachricht |
 | `nodes/locales/` | Beschriftungen und Hilfetexte auf Deutsch und Englisch |
 | [proto/mercedes.json](proto/mercedes.json) | Schema-Bundle, erzeugt aus mbapi2020 |
 

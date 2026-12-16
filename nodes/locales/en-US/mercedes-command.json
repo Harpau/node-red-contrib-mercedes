@@ -1,0 +1,57 @@
+{
+    "mercedes-command": {
+        "label": {
+            "palette": "mercedes command",
+            "account": "Account",
+            "vin": "VIN",
+            "lookup": "Load the vehicles of the account",
+            "command": "Command",
+            "program": "Program",
+            "max-soc": "Charge limit"
+        },
+        "placeholder": {
+            "vin": "empty = the only vehicle of the account",
+            "max-soc-message": "in percent; empty = msg.payload",
+            "max-soc-keep": "in percent; empty = keep the limit of the program"
+        },
+        "command": {
+            "maxSoc": "set charge limit",
+            "chargeProgram": "select charge program",
+            "preconditioningStart": "start preconditioning",
+            "preconditioningStop": "stop preconditioning",
+            "msg": "from msg.command"
+        },
+        "program": {
+            "keep": "keep the selected program",
+            "from-message": "from msg.payload",
+            "DEFAULT": "Default (DEFAULT)",
+            "HOME": "Home (HOME)",
+            "WORK": "Work (WORK)"
+        },
+        "tip": {
+            "maxSoc": "Sets the charge limit of the selected charge program. The accepted values depend on the model, usually 50 to 100 % in steps of 10.",
+            "chargeProgram": "Switches the vehicle to a charge program. Without a charge limit, the current limit of that program is kept.",
+            "preconditioning": "This command needs no further settings.",
+            "msg": "<code>msg.command</code> names the command: <code>maxSoc</code>, <code>chargeProgram</code>, <code>preconditioningStart</code> or <code>preconditioningStop</code>. The value is taken from <code>msg.payload</code>."
+        },
+        "status": {
+            "no-account": "no account",
+            "auth-required": "sign-in required",
+            "blocked": "blocked (HTTP 429)",
+            "sending": "sending …",
+            "done": "done __time__",
+            "failed": "failed"
+        },
+        "errors": {
+            "unknown-command": "Unknown command \"__command__\". Possible: __commands__",
+            "vin-required": "The account has several vehicles. Enter a VIN in the node.",
+            "no-vehicle": "No vehicle is assigned to the account."
+        },
+        "editor": {
+            "select-account": "Select an account first.",
+            "deploy-first": "The account is not deployed yet. Deploy first, then load the vehicles.",
+            "lookup-failed": "The vehicles could not be loaded.",
+            "no-vehicles": "No vehicles are assigned to this account."
+        }
+    }
+}

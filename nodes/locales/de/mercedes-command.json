@@ -1,0 +1,57 @@
+{
+    "mercedes-command": {
+        "label": {
+            "palette": "mercedes befehl",
+            "account": "Konto",
+            "vin": "VIN",
+            "lookup": "Fahrzeuge des Kontos laden",
+            "command": "Befehl",
+            "program": "Programm",
+            "max-soc": "Ladegrenze"
+        },
+        "placeholder": {
+            "vin": "leer = einziges Fahrzeug des Kontos",
+            "max-soc-message": "in Prozent; leer = msg.payload",
+            "max-soc-keep": "in Prozent; leer = Grenze des Programms beibehalten"
+        },
+        "command": {
+            "maxSoc": "Ladegrenze setzen",
+            "chargeProgram": "Ladeprogramm wählen",
+            "preconditioningStart": "Vorklimatisierung starten",
+            "preconditioningStop": "Vorklimatisierung stoppen",
+            "msg": "aus msg.command"
+        },
+        "program": {
+            "keep": "gewähltes Programm beibehalten",
+            "from-message": "aus msg.payload",
+            "DEFAULT": "Standard (DEFAULT)",
+            "HOME": "Zuhause (HOME)",
+            "WORK": "Arbeit (WORK)"
+        },
+        "tip": {
+            "maxSoc": "Setzt die Ladegrenze des gewählten Ladeprogramms. Welche Werte das Fahrzeug annimmt, hängt vom Modell ab, meist 50 bis 100 % in Zehnerschritten.",
+            "chargeProgram": "Stellt das Fahrzeug auf ein Ladeprogramm um. Ohne Ladegrenze bleibt die bisherige Grenze dieses Programms erhalten.",
+            "preconditioning": "Dieser Befehl braucht keine weiteren Angaben.",
+            "msg": "<code>msg.command</code> nennt den Befehl: <code>maxSoc</code>, <code>chargeProgram</code>, <code>preconditioningStart</code> oder <code>preconditioningStop</code>. Der Wert steht in <code>msg.payload</code>."
+        },
+        "status": {
+            "no-account": "kein Konto",
+            "auth-required": "Anmeldung nötig",
+            "blocked": "gesperrt (HTTP 429)",
+            "sending": "sende …",
+            "done": "erledigt __time__",
+            "failed": "fehlgeschlagen"
+        },
+        "errors": {
+            "unknown-command": "Unbekannter Befehl \"__command__\". Möglich: __commands__",
+            "vin-required": "Das Konto hat mehrere Fahrzeuge. Bitte im Node eine VIN eintragen.",
+            "no-vehicle": "Dem Konto ist kein Fahrzeug zugeordnet."
+        },
+        "editor": {
+            "select-account": "Bitte zuerst ein Konto wählen.",
+            "deploy-first": "Das Konto ist noch nicht übernommen. Bitte zuerst deployen, dann die Fahrzeuge laden.",
+            "lookup-failed": "Die Fahrzeuge konnten nicht geladen werden.",
+            "no-vehicles": "Diesem Konto sind keine Fahrzeuge zugeordnet."
+        }
+    }
+}

@@ -22,6 +22,7 @@
     "vehicles": "node tools/vehicles.js",
     "listen": "node tools/listen.js",
     "record": "node tools/record.js",
+    "command": "node tools/command.js",
     "dev": "node tools/dev-node-red.js",
     "update-proto": "node tools/update-proto.js"
   },
@@ -42,7 +43,8 @@
     "version": ">=3.0.0",
     "nodes": {
       "mercedes-account": "nodes/mercedes-account.js",
-      "mercedes-vehicle": "nodes/mercedes-vehicle.js"
+      "mercedes-vehicle": "nodes/mercedes-vehicle.js",
+      "mercedes-command": "nodes/mercedes-command.js"
     }
   },
   "dependencies": {
