@@ -164,14 +164,16 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           # Das Token dieses Jobs darf nur lesen.
           github_token: ${{ github.token }}
-          # acceptEdits: Dateien im Arbeitsverzeichnis darf Claude ändern; jeder Befehl, den
-          # --allowedTools nicht nennt, ist abgelehnt.
+          # Erlaubt ist genau, was --allowedTools nennt: Dateien im Arbeitsverzeichnis ändern
+          # und die Tests ausführen. Alles andere ist abgelehnt, weil im Workflow niemand
+          # zustimmen kann. Der Modus acceptEdits allein genügte im Probelauf nicht: Ohne
+          # die Regeln für Edit und Write wurde jeder Schreibzugriff abgelehnt.
           claude_args: |
             --model ${{ vars.UPSTREAM_SYNC_MODEL || 'claude-opus-5-5' }}
             --permission-mode acceptEdits
             --max-turns 200
             --max-budget-usd 15
-            --allowedTools "Bash(npm test),Bash(node --test:*)"
+            --allowedTools "Edit(./**),Write(./**),Bash(npm test),Bash(node --test:*)"
             --disallowedTools "WebFetch,WebSearch"
           prompt: |
             Du gleichst dieses Projekt mit einem neueren Stand von mbapi2020 ab, dem Projekt, aus dem
@@ -231,9 +233,18 @@ jobs:
           # Kennzahlen, abgelehnte Aufrufe, Claudes Schlusswort und die Liste seiner Aufrufe
           # (Werkzeug und Ziel, ohne Dateiinhalte).
           if [ -n "$EXECUTION_FILE" ] && [ -s "$EXECUTION_FILE" ]; then
-            jq '[.[] | select(.type == "result")] | last
-                | {subtype, is_error, num_turns, duration_ms, total_cost_usd,
-                   denied: [(.permission_denials // [])[] | {tool: .tool_name, input: (.tool_input | tostring | .[0:1500])}]}' \
+            jq '. as $all
+                | ([$all[] | select(.type == "result")] | last) as $result
+                | ([$all[] | select(.type == "system" and .subtype == "init")] | first) as $init
+                | [$all[] | select(.type == "user") | .message.content
+                   | if type == "array" then .[] else empty end | select(.type == "tool_result")] as $answers
+                | {subtype: $result.subtype, is_error: $result.is_error, num_turns: $result.num_turns,
+                   duration_ms: $result.duration_ms, total_cost_usd: $result.total_cost_usd,
+                   permission_mode: $init.permissionMode, claude_code_version: $init.claude_code_version,
+                   denied: [($result.permission_denials // [])[] | . as $denial
+                     | {tool: .tool_name, input: (.tool_input | tostring | .[0:300]),
+                        reason: ([$answers[] | select(.tool_use_id == $denial.tool_use_id)
+                                  | .content | if type == "string" then . else tostring end] | first // "" | .[0:400])}]}' \
               "$EXECUTION_FILE" > "$RUNNER_TEMP/sync/claude-result.json" || true
             jq -r '[.[] | select(.type == "result")] | last | .result // ""' \
               "$EXECUTION_FILE" > "$RUNNER_TEMP/sync/claude-final.md" || true
