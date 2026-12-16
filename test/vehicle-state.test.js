@@ -183,6 +183,40 @@ test('Laden mit Uhrzeit und Wochentag als Ladeende', () => {
   assert.equal(ev.minutesRemaining, 510);
 });
 
+test('Laden an Wechselstrom in der Form eines echten Mitschnitts', () => {
+  // Beim Laden fehlen die Werte von Ladestatus, Steckern, Verriegelung und Klappe:
+  // Es sind jeweils die ersten Enum-Werte (CHARGING, PLUGGED_BOTH_SIDES, LOCKED, OPEN).
+  const state = stateFrom({
+    ...idleStatusUpdate(),
+    chargingactive: { value: true, metadata: meta() },
+    chargingstatus: { metadata: meta() },
+    charge_coupler_a_c_status: { metadata: meta() },
+    charge_coupler_d_c_status: { metadata: meta() },
+    charge_coupler_d_c_lock_status: { metadata: meta() },
+    charge_flap_d_c_status: { metadata: meta() },
+    charging_power: { value: 4.099999999999994, metadata: meta() },
+    endofchargetime: { value: 1125, metadata: meta(), unit: 'T24H', display_value: '18:45' },
+    endof_charge_time_weekday: { value: 'WEEKDAY_WEDNESDAY', metadata: meta() },
+  });
+  // Mittwoch, 16.12.2026, 17:23:50 Uhr in Berlin
+  const now = new Date('2026-12-16T16:23:50Z');
+  const ev = summarizeEv(state, { now, timeZone: TZ });
+
+  assert.equal(ev.chargingActive, true);
+  assert.equal(ev.chargingStatus, 'CHARGING');
+  assert.equal(ev.pluggedIn, true);
+  assert.equal(state.value('chargeCouplerDCLockStatus'), 'CHARGE_COUPLER_LOCK_STATUS_LOCKED');
+  assert.equal(state.value('chargeFlapDCStatus'), 'CHARGE_FLAP_STATUS_OPEN');
+  // Das Rechenrauschen der gemeldeten Ladeleistung verschwindet.
+  assert.equal(ev.chargingPowerKw, 4.1);
+  // 18:45 Uhr am selben Tag
+  assert.equal(ev.endOfCharge, '2026-12-16T17:45:00.000Z');
+  assert.equal(ev.minutesRemaining, 81);
+
+  state.applyStatus({ fin_or_vin: VIN, charging_power: { value: 10.400000000000006, metadata: meta() } });
+  assert.equal(summarizeEv(state, { now, timeZone: TZ }).chargingPowerKw, 10.4);
+});
+
 test('Ladeende am selben Wochentag und um Mitternacht', () => {
   // Dienstag ist der zweite Enum-Wert, 22:45 Uhr liegt 45 Minuten nach der Bezugszeit.
   const sameDay = stateFrom(
