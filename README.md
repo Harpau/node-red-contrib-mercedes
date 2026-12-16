@@ -340,7 +340,7 @@ Schema lässt sich aus dem Klon neu erzeugen; das setzt zugleich den Stand in
 npm run update-proto -- /pfad/zu/mbapi2020 --ref=v0.46.1
 ```
 
-Auf GitHub erledigt das der von Hand gestartete Workflow „Abgleich mit mbapi2020"
+Auf GitHub erledigt das jeden Montag der Workflow „Abgleich mit mbapi2020"
 ([.github/workflows/upstream-sync.yml](.github/workflows/upstream-sync.yml)): Gibt es
 etwas zu übernehmen, bereitet er einen Entwurfs-PR mit dem neuen Schema und dem Bericht
 vor. Ist ein Claude-Zugang hinterlegt, überträgt Claude dabei auch Konstanten und Logik.

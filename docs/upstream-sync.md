@@ -108,16 +108,23 @@ erscheinen beim nächsten Abgleich wieder, als ignoriert.
 ## Workflow auf GitHub
 
 [.github/workflows/upstream-sync.yml](../.github/workflows/upstream-sync.yml) führt den
-Abgleich auf GitHub aus. Er startet bisher nur von Hand: unter „Actions" → „Abgleich mit
-mbapi2020" → „Run workflow" oder mit
+Abgleich auf GitHub aus. Er startet jeden Montag um 05:17 UTC von selbst und vergleicht
+dann mit dem neuesten stabilen Release; gibt es etwas zu übernehmen, öffnet er einen
+Entwurfs-PR. GitHub schaltet Zeitpläne in öffentlichen Repositories nach 60 Tagen ohne
+Aktivität ab und meldet das vorher per E-Mail; unter „Actions" lässt sich der Workflow
+dann wieder einschalten.
+
+Von Hand startet er unter „Actions" → „Abgleich mit mbapi2020" → „Run workflow" oder mit
 
 ```bash
 gh workflow run upstream-sync.yml -f dry_run=true
 ```
 
+Ein Start von Hand kennt diese Eingaben:
+
 | Eingabe | Bedeutung |
 |---|---|
-| `dry_run` | Probelauf (Voreinstellung): Das Ergebnis liegt nur als Artefakt und in der Zusammenfassung des Laufs vor, es entsteht kein Pull Request. |
+| `dry_run` | Probelauf (Voreinstellung beim Start von Hand): Das Ergebnis liegt nur als Artefakt und in der Zusammenfassung des Laufs vor, es entsteht kein Pull Request. Mit `dry_run=false` verhält sich der Lauf wie einer nach Zeitplan. |
 | `ref` | Zielstand wie bei `--ref`; leer gilt das neueste stabile Release. |
 | `base` | Ausgangsstand wie bei `--base`, nur zum Testen. |
 
@@ -139,6 +146,7 @@ ein Abgleich-PR offen ist, bereitet der Workflow keinen weiteren vor.
 Damit der Workflow Pull Requests anlegen darf, muss im Repository unter „Settings" →
 „Actions" → „General" → „Workflow permissions" die Einstellung „Allow GitHub Actions to
 create and approve pull requests" eingeschaltet sein. Für Probeläufe ist sie nicht nötig.
+Der Workflow öffnet nur Entwürfe; zusammengeführt wird von Hand.
 
 ### Der Claude-Schritt
 
