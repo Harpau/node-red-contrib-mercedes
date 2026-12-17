@@ -93,13 +93,15 @@
         "capabilities": {
             "loading": "Frage ab, welche Befehle das Fahrzeug annimmt …",
             "filtered": "Das Fahrzeug nimmt __count__ der __total__ Befehle an. Nur diese stehen zur Auswahl.",
+            "filtered-stale": "Das Fahrzeug nimmt __count__ der __total__ Befehle an. Nur diese stehen zur Auswahl. Die Abfrage bei Mercedes ist gerade gestört; angezeigt wird der Stand vom __time__.",
             "deploy-first": "Alle Befehle stehen zur Auswahl. Sobald das Konto übernommen (deployt) ist, zeigt der Dialog nur die Befehle, die das Fahrzeug annimmt.",
             "vin-required": "Alle Befehle stehen zur Auswahl. Das Konto hat mehrere Fahrzeuge; mit einer eingetragenen VIN zeigt der Dialog nur die Befehle dieses Fahrzeugs.",
             "unknown-vin": "Alle Befehle stehen zur Auswahl. Diese VIN gehört nicht zum gewählten Konto.",
             "no-vehicle": "Alle Befehle stehen zur Auswahl. Dem Konto ist kein Fahrzeug zugeordnet.",
             "no-account": "Alle Befehle stehen zur Auswahl. Mit einem gewählten Konto zeigt der Dialog nur die Befehle, die das Fahrzeug annimmt.",
             "vin-incomplete": "Alle Befehle stehen zur Auswahl. Die VIN ist unvollständig.",
-            "failed": "Alle Befehle stehen zur Auswahl. Die Abfrage beim Fahrzeug ist fehlgeschlagen: __error__",
+            "failed": "Welche Befehle das Fahrzeug annimmt, ließ sich nicht abfragen (__error__). Deshalb stehen alle Befehle zur Auswahl, auch solche, die das Fahrzeug nicht annimmt.",
+            "retry": "Erneut abfragen",
             "unsupported": "(vom Fahrzeug nicht unterstützt)"
         },
         "tip": {
@@ -125,7 +127,8 @@
         "errors": {
             "unknown-command": "Unbekannter Befehl \"__command__\". Möglich: __commands__",
             "vin-required": "Das Konto hat mehrere Fahrzeuge. Bitte im Node eine VIN eintragen.",
-            "no-vehicle": "Dem Konto ist kein Fahrzeug zugeordnet."
+            "no-vehicle": "Dem Konto ist kein Fahrzeug zugeordnet.",
+            "vehicles-failed": "Die Fahrzeuge des Kontos ließen sich nicht abrufen; der Befehl wurde nicht gesendet. __error__"
         },
         "editor": {
             "select-account": "Bitte zuerst ein Konto wählen.",

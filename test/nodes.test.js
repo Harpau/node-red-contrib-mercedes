@@ -19,6 +19,8 @@ const VIN = 'TESTVIN0000000001';
 const OTHER_VIN = 'TESTVIN0000000002';
 const userDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mercedes-nodes-'));
 const tokenFile = (id) => path.join(userDir, 'mercedes', `${id}.json`);
+// Zuletzt bekannter Stand von Fahrzeugliste und Fähigkeiten
+const knownFile = (id) => path.join(userDir, 'mercedes', `${id}.known.json`);
 const sha256 = (text) => crypto.createHash('sha256').update(text).digest('hex');
 
 helper.init(require.resolve('node-red'), { userDir });
@@ -106,7 +108,15 @@ const fullUpdate = (vin = VIN, soc = 78) =>
 /** Startet einen lokalen WebSocket-Server und lässt die Nodes dagegen arbeiten. */
 async function setup(
   t,
-  { flow, credentials = {}, token = createToken(), tokenExtra = {}, loginRoutes = {}, commandAnswer = () => ({ states: ['FINISHED'] }) },
+  {
+    flow,
+    credentials = {},
+    token = createToken(),
+    tokenExtra = {},
+    known = null,
+    loginRoutes = {},
+    commandAnswer = () => ({ states: ['FINISHED'] }),
+  },
 ) {
   const server = await createSocketServer();
   // Der Server beantwortet Befehle mit den Statusmeldungen aus `commandAnswer`.
@@ -169,6 +179,10 @@ async function setup(
   if (token) {
     fs.mkdirSync(path.join(userDir, 'mercedes'), { recursive: true });
     fs.writeFileSync(tokenFile('acc'), JSON.stringify({ region: 'Europe', deviceGuid: 'device-1', token, ...tokenExtra }));
+  }
+  if (known) {
+    fs.mkdirSync(path.join(userDir, 'mercedes'), { recursive: true });
+    fs.writeFileSync(knownFile('acc'), JSON.stringify(known));
   }
 
   t.after(async () => {
@@ -559,14 +573,17 @@ test('ein Fahrzeug-Node ohne Konto meldet das im Status', async (t) => {
   assert.ok(helper.getNode('veh'));
 });
 
-test('beim Löschen des Konto-Nodes verschwindet sein Token', async (t) => {
+test('beim Löschen des Konto-Nodes verschwinden sein Token und der gemerkte Stand', async (t) => {
   const { server, account } = await setup(t, { flow: baseFlow() });
   await connected(server);
+  await helper.request().get('/mercedes/accounts/acc/vehicles').expect(200);
   assert.ok(fs.existsSync(tokenFile('acc')));
+  assert.ok(fs.existsSync(knownFile('acc')));
 
   await account.close(true);
 
   assert.ok(!fs.existsSync(tokenFile('acc')));
+  assert.ok(!fs.existsSync(knownFile('acc')));
   await waitFor(() => server.wss.clients.size === 0, { label: 'Verbindung getrennt' });
 });
 
@@ -826,6 +843,9 @@ test('der Editor erfährt, welche Befehle ein Fahrzeug annimmt', async (t) => {
   assert.deepEqual(response.body.options.temperature, { min: 16, max: 28, zones: ['frontLeft', 'frontRight', 'rearCenter'] });
   assert.deepEqual(response.body.options.flashLights, { maxSeconds: 10 });
   assert.deepEqual(response.body.options.interiorProtection, { on: true, off: true });
+  // Die Angaben sind frisch abgefragt.
+  assert.equal(response.body.stale, false);
+  assert.ok(Math.abs(response.body.updatedAt - Date.now()) < 5000);
 
   // Die VIN steht im Rumpf der Anfrage; Groß- und Kleinschreibung ist egal.
   assert.equal((await ask('acc', { vin: VIN.toLowerCase() }).expect(200)).body.vin, VIN);
@@ -833,4 +853,177 @@ test('der Editor erfährt, welche Befehle ein Fahrzeug annimmt', async (t) => {
   assert.equal((await ask('acc', { vin: OTHER_VIN }).expect(400)).body.error, 'unknown-vin');
   await ask('unbekannt', { vin: '' }).expect(404);
   await ask('cmd', { vin: '' }).expect(404);
+});
+
+// ---------------------------------------------------------------------------
+// Störungen bei Mercedes: Fahrzeugliste und Fähigkeiten
+// ---------------------------------------------------------------------------
+
+/** Antwort eines Servers, die sich während des Tests auf eine Störung umstellen lässt. */
+function switchable(body) {
+  const answer = () => (answer.status === 200 ? { status: 200, body } : { status: answer.status, body: 'Bad Gateway' });
+  answer.status = 200;
+  return answer;
+}
+const VEHICLE_LIST = {
+  assignedVehicles: [
+    { vin: VIN, licensePlate: 'S-EQ 123', salesRelatedInformation: { baumuster: { baumusterDescription: 'EQ Testmodell' } } },
+  ],
+};
+const describeCommands = () => helper.request().post('/mercedes/accounts/acc/commands').send({ vin: '' });
+
+test('beantwortet Mercedes die Fähigkeiten nicht, sendet der Befehls-Node mit dem zuletzt bekannten Stand', async (t) => {
+  const capabilities = switchable(COMMAND_CAPABILITIES);
+  const { server, messages, command, commandRequests, account } = await setup(t, {
+    flow: commandFlow({ program: 'DEFAULT' }),
+    loginRoutes: { [`GET /v1/vehicle/${VIN}/capabilities/commands`]: capabilities },
+  });
+  const warnings = [];
+  account.on('call:warn', (call) => warnings.push(call.args[0]));
+  await connected(server);
+
+  command.receive({ payload: 80 });
+  await waitFor(() => messages.length === 1, { label: 'erster Befehl' });
+
+  // Die Fähigkeiten sind neu abzufragen, und Mercedes antwortet mit einem Serverfehler.
+  capabilities.status = 502;
+  account.client.commands.invalidate(VIN);
+  command.receive({ payload: 90 });
+  await waitFor(() => messages.length === 2, { label: 'Befehl während der Störung' });
+
+  assert.equal(commandRequests.length, 2);
+  assert.deepEqual(commandRequests[1].charge_program_configure, { max_soc: { value: 90 } });
+  assert.equal(messages[1].payload.state, 'FINISHED');
+
+  // Der Dialog zeigt weiter die Befehle des Fahrzeugs und erfährt, dass der Stand nicht frisch ist.
+  const described = (await describeCommands().expect(200)).body;
+  assert.equal(described.stale, true);
+  assert.ok(described.commands.includes('maxSoc') && !described.commands.includes('windowsClose'));
+
+  // Die Störung steht einmal im Protokoll, nicht bei jeder Abfrage.
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /HTTP 502.*zuletzt bekannte Stand/);
+  assert.doesNotMatch(warnings[0], new RegExp(VIN));
+});
+
+test('ohne bekannten Stand scheitert der Befehl bei einer Störung mit einer klaren Meldung', async (t) => {
+  const capabilities = switchable(COMMAND_CAPABILITIES);
+  capabilities.status = 502;
+  const { server, messages, command, commandRequests } = await setup(t, {
+    flow: commandFlow({ program: 'DEFAULT' }),
+    loginRoutes: { [`GET /v1/vehicle/${VIN}/capabilities/commands`]: capabilities },
+  });
+  const { errors } = watch(command);
+  await connected(server);
+
+  command.receive({ payload: 80 });
+  await waitFor(() => errors.length === 1, { label: 'Fehler des Befehls' });
+
+  assert.equal(errors[0].code, 'NO_CAPABILITIES');
+  assert.match(errors[0].message, /Der Befehl wurde nicht gesendet/i);
+  assert.equal(commandRequests.length, 0);
+  // Auch der Dialog erfährt den Grund.
+  assert.match((await describeCommands().expect(502)).body.error, /HTTP 502/);
+
+  // Der nächste Versuch gelingt, sobald Mercedes wieder antwortet.
+  capabilities.status = 200;
+  command.receive({ payload: 80 });
+  await waitFor(() => messages.length === 1, { label: 'Befehl nach der Störung' });
+});
+
+test('ohne bekannte Fahrzeugliste scheitert ein Befehl ohne VIN bei einer Störung mit einer klaren Meldung', async (t) => {
+  const vehicles = switchable(VEHICLE_LIST);
+  vehicles.status = 502;
+  const { server, messages, command, commandRequests } = await setup(t, {
+    flow: commandFlow({ program: 'DEFAULT' }),
+    loginRoutes: { 'GET /v2/vehicles': vehicles },
+  });
+  const { errors } = watch(command);
+  await connected(server);
+
+  command.receive({ payload: 80 });
+  await waitFor(() => errors.length === 1, { label: 'Fehler des Befehls' });
+
+  // Im Test sind die Textkataloge nicht geladen; die Meldung ist dann ihr Schlüssel.
+  assert.equal(errors[0].message, 'mercedes-command.errors.vehicles-failed');
+  for (const language of ['de', 'en-US']) {
+    const catalog = require(`../nodes/locales/${language}/mercedes-command.json`);
+    assert.match(catalog['mercedes-command'].errors['vehicles-failed'], /__error__/);
+  }
+  assert.equal(commandRequests.length, 0);
+
+  vehicles.status = 200;
+  command.receive({ payload: 80 });
+  await waitFor(() => messages.length === 1, { label: 'Befehl nach der Störung' });
+});
+
+test('Fahrzeugliste und Fähigkeiten überstehen einen Neustart und eine Störung bei Mercedes', async (t) => {
+  const capabilities = switchable(COMMAND_CAPABILITIES);
+  const vehicles = switchable(VEHICLE_LIST);
+  const flow = commandFlow({ program: 'DEFAULT' });
+  const { server, messages, command, commandRequests } = await setup(t, {
+    flow,
+    loginRoutes: { [`GET /v1/vehicle/${VIN}/capabilities/commands`]: capabilities, 'GET /v2/vehicles': vehicles },
+  });
+  await connected(server);
+  command.receive({ payload: 80 });
+  await waitFor(() => messages.length === 1, { label: 'Befehl vor dem Neustart' });
+
+  // Beides liegt neben dem Token im Benutzerverzeichnis.
+  const stored = JSON.parse(fs.readFileSync(knownFile('acc'), 'utf8'));
+  assert.deepEqual(Object.keys(stored.entries).sort(), [`capabilities:${VIN}`, 'vehicles']);
+  assert.equal(stored.region, 'Europe');
+  assert.deepEqual(stored.entries.vehicles.value, [{ vin: VIN, model: 'EQ Testmodell', licensePlate: 'S-EQ 123' }]);
+  assert.equal(fs.statSync(knownFile('acc')).mode & 0o777, 0o600);
+
+  // Neustart eine Stunde später, während Mercedes beide Abfragen nicht beantwortet
+  await helper.unload();
+  for (const entry of Object.values(stored.entries)) entry.time -= 3_600_000;
+  fs.writeFileSync(knownFile('acc'), JSON.stringify(stored));
+  capabilities.status = 502;
+  vehicles.status = 502;
+  await helper.load(NODES, flow, {});
+  const after = [];
+  helper.getNode('out').on('input', (msg) => after.push(msg));
+  await waitFor(() => server.connections.length === 2, { label: 'Verbindung nach dem Neustart' });
+
+  // Ohne eingetragene VIN braucht der Befehl die Fahrzeugliste und die Fähigkeiten.
+  helper.getNode('cmd').receive({ payload: 90 });
+  await waitFor(() => after.length === 1, { label: 'Befehl nach dem Neustart' });
+  assert.equal(commandRequests.length, 2);
+  assert.equal(commandRequests[1].vin, VIN);
+
+  // Der Dialog bekommt Fahrzeuge und Befehle aus dem gemerkten Stand und dessen Zeitpunkt.
+  const list = await helper.request().get('/mercedes/accounts/acc/vehicles').expect(200);
+  assert.deepEqual(list.body, [{ vin: VIN, model: 'EQ Testmodell', licensePlate: 'S-EQ 123' }]);
+  const described = (await describeCommands().expect(200)).body;
+  assert.equal(described.stale, true);
+  assert.equal(described.updatedAt, stored.entries[`capabilities:${VIN}`].time);
+  assert.ok(described.commands.includes('maxSoc'));
+});
+
+test('der gemerkte Stand eines anderen Kontos wird nicht verwendet', async (t) => {
+  const vehicles = switchable(VEHICLE_LIST);
+  vehicles.status = 502;
+  await setup(t, {
+    flow: commandFlow(),
+    credentials: { acc: { email: 'neu@example.com', password: 'geheim' } },
+    tokenExtra: { user: sha256('neu@example.com') },
+    known: {
+      user: sha256('alt@example.com'),
+      region: 'Europe',
+      entries: { vehicles: { time: Date.now(), value: [{ vin: OTHER_VIN, model: 'Fremdes Fahrzeug', licensePlate: '' }] } },
+    },
+    loginRoutes: { 'GET /v2/vehicles': vehicles },
+  });
+  const list = () => helper.request().get('/mercedes/accounts/acc/vehicles');
+
+  // Die fremde Liste gilt weder als frisch noch als Rückfall bei einer Störung.
+  assert.match((await list().expect(502)).body.error, /HTTP 502/);
+
+  vehicles.status = 200;
+  assert.deepEqual((await list().expect(200)).body, [{ vin: VIN, model: 'EQ Testmodell', licensePlate: 'S-EQ 123' }]);
+  const stored = JSON.parse(fs.readFileSync(knownFile('acc'), 'utf8'));
+  assert.equal(stored.user, sha256('neu@example.com'));
+  assert.doesNotMatch(JSON.stringify(stored), /Fremdes Fahrzeug|geheim|neu@example\.com/);
 });

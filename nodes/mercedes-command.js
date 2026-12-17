@@ -61,7 +61,12 @@ module.exports = function (RED) {
     /** Ohne eingetragene VIN gilt das Fahrzeug des Kontos, sofern es nur eines gibt. */
     async function resolveVin() {
       if (configuredVin) return configuredVin;
-      const vehicles = await account.getVehicles();
+      let vehicles;
+      try {
+        vehicles = await account.getVehicles();
+      } catch (error) {
+        throw new Error(RED._('mercedes-command.errors.vehicles-failed', { error: error.message }));
+      }
       if (vehicles.length === 1) return vehicles[0].vin;
       throw new Error(RED._(vehicles.length === 0 ? 'mercedes-command.errors.no-vehicle' : 'mercedes-command.errors.vin-required'));
     }

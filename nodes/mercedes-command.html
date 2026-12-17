@@ -104,8 +104,18 @@
                     );
                 }
 
-                function showCapabilityNote(key, values) {
-                    $('#mercedes-command-capabilities').text(node._('mercedes-command.capabilities.' + key, values || {}));
+                // Hinweis unter der Befehlsauswahl; `retry` ergänzt einen Link für eine neue Abfrage.
+                function showCapabilityNote(key, values, retry) {
+                    const note = $('#mercedes-command-capabilities').text(node._('mercedes-command.capabilities.' + key, values || {}));
+                    if (!retry) return;
+                    note.append(' ');
+                    $('<a href="#"></a>')
+                        .text(node._('mercedes-command.capabilities.retry'))
+                        .on('click', function (event) {
+                            event.preventDefault();
+                            loadCapabilities();
+                        })
+                        .appendTo(note);
                 }
 
                 // Zeigt nur die Befehle und Werte, die das Fahrzeug annimmt. Ein bereits gewählter,
@@ -199,10 +209,16 @@
                         .done(function (result) {
                             if (current !== lookup) return;
                             applyCapabilities(result);
-                            showCapabilityNote('filtered', {
-                                count: result.commands.length,
-                                total: $(allCommands).find('option').addBack('option').length - 1,
-                            });
+                            // `stale`: Mercedes beantwortet die Abfrage gerade nicht, es gilt der letzte bekannte Stand.
+                            showCapabilityNote(
+                                result.stale ? 'filtered-stale' : 'filtered',
+                                {
+                                    count: result.commands.length,
+                                    total: $(allCommands).find('option').addBack('option').length - 1,
+                                    time: new Date(result.updatedAt).toLocaleString(),
+                                },
+                                result.stale === true,
+                            );
                         })
                         .fail(function (xhr) {
                             if (current !== lookup) return;
@@ -212,7 +228,7 @@
                             else if (reason === 'vin-required') showCapabilityNote('vin-required');
                             else if (reason === 'unknown-vin') showCapabilityNote('unknown-vin');
                             else if (reason === 'no-vehicle') showCapabilityNote('no-vehicle');
-                            else showCapabilityNote('failed', { error: reason || xhr.statusText || '' });
+                            else showCapabilityNote('failed', { error: reason || xhr.statusText || '' }, true);
                         });
                 }
 

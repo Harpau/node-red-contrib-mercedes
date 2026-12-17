@@ -3,7 +3,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { MercedesClient } = require('../lib/client');
-const { CommandError } = require('../lib/errors');
+const { ApiError, CommandError } = require('../lib/errors');
+const { LastKnown } = require('../lib/last-known');
 const { PushMessage, ClientMessage, toPlainObject } = require('../lib/proto');
 const { wallClock } = require('../lib/vehicle-state');
 const { createFetchMock, createMemoryStore, createToken, createSocketServer, waitFor } = require('./helpers');
@@ -85,7 +86,10 @@ const idleState = (extra = {}) =>
  * einen Befehl: eine Liste von Zuständen (Standard: ENQUEUED, FINISHED), ein
  * Objekt `{states, errors, delayMs}` oder null für keine Antwort.
  */
-async function setup(t, { commandCapabilities = capabilities(), vehicleCapabilities, respond, socket = {} } = {}) {
+async function setup(
+  t,
+  { commandCapabilities = capabilities(), vehicleCapabilities, respond, socket = {}, commands = {}, lastKnown } = {},
+) {
   const server = await createSocketServer();
   const requests = [];
   let sequence = 100;
@@ -118,8 +122,12 @@ async function setup(t, { commandCapabilities = capabilities(), vehicleCapabilit
 
   const fetchImpl = createFetchMock(({ url }) => {
     if (url.pathname === '/v1/config') return { status: 200, body: {} };
-    if (url.pathname === `/v1/vehicle/${VIN}/capabilities/commands`) return { status: 200, body: commandCapabilities };
+    // Eine Funktion legt die Antwort je Aufruf fest, etwa für eine Störung des Servers.
+    if (url.pathname === `/v1/vehicle/${VIN}/capabilities/commands`) {
+      return typeof commandCapabilities === 'function' ? commandCapabilities() : { status: 200, body: commandCapabilities };
+    }
     if (url.pathname === `/v1/vehicle/${VIN}/capabilities`) {
+      if (typeof vehicleCapabilities === 'function') return vehicleCapabilities();
       return vehicleCapabilities === null
         ? { status: 401, body: {} }
         : { status: 200, body: vehicleCapabilities ?? { features: { precondNow: true }, vehicle: { headUnitType: 'NTG7' } } };
@@ -132,7 +140,8 @@ async function setup(t, { commandCapabilities = capabilities(), vehicleCapabilit
     fetchImpl,
     timeZone: TZ,
     socket: { url: server.url, ...FAST_SOCKET, ...socket },
-    commands: FAST_COMMANDS,
+    commands: { ...FAST_COMMANDS, ...commands },
+    ...(lastKnown ? { lastKnown } : {}),
   });
   client.on('error', () => {});
   t.after(async () => {
@@ -804,4 +813,129 @@ test('describeCommands: ein Fahrzeug mit wenigen Befehlen bekommt nur diese', as
 
   assert.deepEqual(commands, ['maxSoc', 'chargeProgram', 'preconditioningStart', 'preconditioningStop']);
   assert.deepEqual(Object.keys(options), ['maxSoc', 'chargePrograms', 'autoUnlock']);
+});
+
+// ---------------------------------------------------------------------------
+// Störungen bei der Abfrage der Fähigkeiten
+// ---------------------------------------------------------------------------
+
+/** Antwort eines Servers, die sich während des Tests auf eine Störung umstellen lässt. */
+function switchable(body) {
+  const answer = () => (answer.status === 200 ? { status: 200, body } : { status: answer.status, body: 'Bad Gateway' });
+  answer.status = 200;
+  return answer;
+}
+// Jeder Befehl fragt die Fähigkeiten neu ab.
+const ALWAYS_REFRESH = { capabilityMaxAgeMs: 0 };
+
+test('beantwortet Mercedes die Fähigkeiten mit einem Serverfehler, gilt der zuletzt bekannte Stand', async (t) => {
+  const commandCapabilities = switchable(capabilities());
+  const { client, requests, capabilityCalls } = await setup(t, { commandCapabilities, commands: ALWAYS_REFRESH });
+
+  await client.executeCommand(VIN, 'preconditioningStart');
+  const before = await client.describeCommands(VIN);
+  assert.equal(before.stale, false);
+
+  commandCapabilities.status = 502;
+  const calls = capabilityCalls();
+  const result = await client.executeCommand(VIN, 'preconditioningStop');
+
+  assert.equal(result.state, 'FINISHED');
+  assert.equal(requests.length, 2);
+  // Die Abfrage wurde versucht, ihr Scheitern hat den Befehl nicht verhindert.
+  assert.equal(capabilityCalls(), calls + 1);
+
+  const during = await client.describeCommands(VIN);
+  assert.equal(during.stale, true);
+  assert.equal(during.updatedAt, before.updatedAt);
+  assert.deepEqual(during.commands, before.commands);
+  assert.deepEqual(during.options, before.options);
+
+  // Sobald Mercedes wieder antwortet, gilt der neue Stand.
+  commandCapabilities.status = 200;
+  const after = await client.describeCommands(VIN);
+  assert.equal(after.stale, false);
+  assert.ok(after.updatedAt >= before.updatedAt);
+});
+
+test('eine Antwort ohne Befehlsliste zählt als Störung, nicht als Fahrzeug ohne Befehle', async (t) => {
+  let answer = { status: 200, body: capabilities() };
+  const { client, requests } = await setup(t, { commandCapabilities: () => answer, commands: ALWAYS_REFRESH });
+  await client.executeCommand(VIN, 'preconditioningStart');
+
+  // Etwa eine Wartungsseite statt der erwarteten Daten
+  answer = { status: 200, body: '<html>Wartung</html>' };
+  await client.executeCommand(VIN, 'preconditioningStop');
+  assert.equal(requests.length, 2);
+  assert.equal((await client.describeCommands(VIN)).stale, true);
+
+  answer = { status: 200, body: {} };
+  assert.deepEqual(await client.getAvailableCommands(VIN), ['maxSoc', 'chargeProgram', 'preconditioningStart', 'preconditioningStop']);
+});
+
+test('ohne bekannten Stand wird der Befehl bei einer Störung nicht gesendet', async (t) => {
+  const commandCapabilities = switchable(capabilities());
+  commandCapabilities.status = 502;
+  const { client, requests } = await setup(t, { commandCapabilities });
+
+  await rejectsWith(client.executeCommand(VIN, 'preconditioningStart'), 'NO_CAPABILITIES', /nicht gesendet.*HTTP 502/);
+  assert.equal(requests.length, 0);
+  // Die Abfrage für den Editor nennt den Fehler des Servers.
+  await assert.rejects(client.describeCommands(VIN), (error) => error instanceof ApiError && error.status === 502);
+
+  // Der nächste Versuch fragt neu ab und gelingt, sobald Mercedes wieder antwortet.
+  commandCapabilities.status = 200;
+  await client.executeCommand(VIN, 'preconditioningStart');
+  assert.equal(requests.length, 1);
+});
+
+test('eine dauerhafte Ablehnung der Abfrage gilt nicht als Störung', async (t) => {
+  const commandCapabilities = switchable(capabilities());
+  const { client, requests } = await setup(t, { commandCapabilities, commands: ALWAYS_REFRESH });
+  await client.executeCommand(VIN, 'preconditioningStart');
+
+  // Etwa wenn das Fahrzeug dem Konto nicht mehr zugeordnet ist
+  commandCapabilities.status = 403;
+  await assert.rejects(client.executeCommand(VIN, 'preconditioningStop'), (error) => error instanceof ApiError && error.status === 403);
+  assert.equal(requests.length, 1);
+});
+
+test('mit einer Ablage gelten die Fähigkeiten auch nach einem Neustart', async (t) => {
+  const store = createMemoryStore();
+  const first = await setup(t, { lastKnown: new LastKnown({ store }) });
+  await first.client.executeCommand(VIN, 'preconditioningStart');
+  assert.deepEqual(Object.keys(store.data.entries), [`capabilities:${VIN}`]);
+
+  // Neuer Client mit derselben Ablage, während Mercedes die Abfrage nicht beantwortet:
+  // Innerhalb der Geltungsdauer wird gar nicht erst abgefragt, ...
+  const down = switchable(capabilities());
+  down.status = 502;
+  const second = await setup(t, { commandCapabilities: down, lastKnown: new LastKnown({ store }) });
+  await second.client.executeCommand(VIN, 'preconditioningStop');
+  assert.equal(second.requests.length, 1);
+  assert.equal(second.capabilityCalls(), 0);
+
+  // ... danach scheitert die Abfrage, und der gespeicherte Stand gilt weiter.
+  const third = await setup(t, { commandCapabilities: down, lastKnown: new LastKnown({ store }), commands: ALWAYS_REFRESH });
+  await third.client.executeCommand(VIN, 'preconditioningStart');
+  assert.deepEqual(third.requests[0].zev_preconditioning_start, { type: 'now' });
+  assert.equal(third.capabilityCalls(), 1);
+  assert.equal((await third.client.describeCommands(VIN)).stale, true);
+});
+
+test('eine Störung bei den Zusatzangaben lässt Head-Unit und Startart unverändert', async (t) => {
+  const vehicleCapabilities = switchable({ features: {}, vehicle: { headUnitType: 'NTG7' } });
+  const { client, requests } = await setup(t, { vehicleCapabilities, commands: ALWAYS_REFRESH });
+  await client.executeCommand(VIN, 'preconditioningStart');
+
+  // Die Befehlsliste kommt weiter, nur die Zusatzangaben fallen aus.
+  vehicleCapabilities.status = 503;
+  await client.executeCommand(VIN, 'preconditioningStart');
+  assert.deepEqual(requests[1].zev_preconditioning_start, { type: 'now' });
+  assert.equal((await client.describeCommands(VIN)).stale, false);
+
+  // Lehnt das Fahrzeug die Abfrage dagegen ab, fehlen die Zusatzangaben wie bisher.
+  vehicleCapabilities.status = 401;
+  await client.executeCommand(VIN, 'preconditioningStart');
+  assert.equal(requests[2].zev_preconditioning_start.type, 'departure');
 });

@@ -93,13 +93,15 @@
         "capabilities": {
             "loading": "Asking which commands the vehicle accepts …",
             "filtered": "The vehicle accepts __count__ of the __total__ commands. Only these are offered.",
+            "filtered-stale": "The vehicle accepts __count__ of the __total__ commands. Only these are offered. The query at Mercedes is failing right now; this is the state as of __time__.",
             "deploy-first": "All commands are offered. Once the account is deployed, the dialog shows only the commands the vehicle accepts.",
             "vin-required": "All commands are offered. The account has several vehicles; with a VIN entered, the dialog shows only the commands of that vehicle.",
             "unknown-vin": "All commands are offered. This VIN does not belong to the selected account.",
             "no-vehicle": "All commands are offered. No vehicle is assigned to the account.",
             "no-account": "All commands are offered. With an account selected, the dialog shows only the commands the vehicle accepts.",
             "vin-incomplete": "All commands are offered. The VIN is incomplete.",
-            "failed": "All commands are offered. Asking the vehicle failed: __error__",
+            "failed": "Which commands the vehicle accepts could not be queried (__error__). So all commands are offered, including ones the vehicle does not accept.",
+            "retry": "Ask again",
             "unsupported": "(not supported by the vehicle)"
         },
         "tip": {
@@ -125,7 +127,8 @@
         "errors": {
             "unknown-command": "Unknown command \"__command__\". Possible: __commands__",
             "vin-required": "The account has several vehicles. Enter a VIN in the node.",
-            "no-vehicle": "No vehicle is assigned to the account."
+            "no-vehicle": "No vehicle is assigned to the account.",
+            "vehicles-failed": "The vehicles of the account could not be queried; the command was not sent. __error__"
         },
         "editor": {
             "select-account": "Select an account first.",

@@ -32,6 +32,7 @@
     </dl>
     <h3>Details</h3>
     <p>Der Dialog fragt beim Fahrzeug ab, welche Befehle es annimmt, und bietet nur diese zur Auswahl an. Dafür muss das Konto übernommen (deployt) sein; bei mehreren Fahrzeugen braucht es außerdem die VIN. Ohne diese Angaben stehen alle Befehle zur Auswahl. Unabhängig davon prüft der Node jeden Befehl vor dem Senden gegen die Angaben des Fahrzeugs.</p>
+    <p>Diese Angaben fragt der Node bei Mercedes ab und merkt sie sich. Beantwortet Mercedes die Abfrage vorübergehend nicht, gilt der zuletzt bekannte Stand weiter, auch nach einem Neustart von Node-RED. Befehle funktionieren dann wie gewohnt, und der Dialog nennt, von wann seine Auswahl stammt.</p>
     <p>Jede eingehende Nachricht löst den Befehl aus. Die Bestätigung dauert meist einige Sekunden, bei einem ruhenden Fahrzeug auch länger; der Node wartet bis zu zwei Minuten. Die geänderten Werte erscheinen anschließend am Fahrzeug-Node.</p>
     <p>Scheitert der Befehl, gibt der Node nichts aus und meldet einen Fehler, den ein Catch-Node abfangen kann. Das gilt für ungültige Werte, für Befehle, die das Fahrzeug nicht unterstützt, für eine Ablehnung durch das Fahrzeug und für eine ausbleibende Bestätigung. Bleibt die Bestätigung aus, kann der Befehl trotzdem noch ausgeführt werden.</p>
     <p>Je Fahrzeug läuft immer nur ein Befehl; ein weiterer wird währenddessen abgelehnt. Welche Werte gültig sind, nennt das Fahrzeug selbst, bei der Ladegrenze meist 50 bis 100 % in Zehnerschritten.</p>

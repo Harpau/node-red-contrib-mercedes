@@ -32,6 +32,7 @@
     </dl>
     <h3>Details</h3>
     <p>The dialog asks the vehicle which commands it accepts and offers only those. This needs a deployed account and, with several vehicles, the VIN. Without them all commands are offered. Independently of that, the node checks every command against what the vehicle reports before sending it.</p>
+    <p>The node queries this information from Mercedes and remembers it. If Mercedes temporarily does not answer the query, the last known state stays in effect, even after a restart of Node-RED. Commands then work as usual, and the dialog says how old its selection is.</p>
     <p>Every incoming message triggers the command. The confirmation usually takes a few seconds, longer if the vehicle is asleep; the node waits up to two minutes. The changed values then appear at the vehicle node.</p>
     <p>If the command fails, the node outputs nothing and reports an error that a Catch node can handle. This applies to invalid values, to commands the vehicle does not support, to a rejection by the vehicle and to a missing confirmation. Without a confirmation the command may still be executed.</p>
     <p>Only one command runs per vehicle at a time; another one is rejected meanwhile. The vehicle itself reports which values are valid, for the charge limit usually 50 to 100 % in steps of ten.</p>

@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { RestClient } = require('../lib/rest');
 const { AppProfile } = require('../lib/app-profile');
-const { ApiError, RateLimitedError } = require('../lib/errors');
+const { ApiError, RateLimitedError, TemporaryError } = require('../lib/errors');
 const { VehicleStatusUpdate } = require('../lib/proto');
 const { createFetchMock } = require('./helpers');
 
@@ -65,6 +65,11 @@ test('getVehicles fasst zugeordnete und Flottenfahrzeuge zusammen', async () => 
 test('getVehicles liefert bei leerer Antwort eine leere Liste', async () => {
   const { rest } = createRest({ 'GET /v2/vehicles': () => ({ status: 200, body: {} }) });
   assert.deepEqual(await rest.getVehicles(), []);
+});
+
+test('getVehicles: eine unlesbare Antwort ist eine Störung, keine leere Liste', async () => {
+  const { rest } = createRest({ 'GET /v2/vehicles': () => ({ status: 200, body: '<html>Wartung</html>' }) });
+  await assert.rejects(rest.getVehicles(), (error) => error instanceof TemporaryError && /nicht lesbar/.test(error.message));
 });
 
 test('Fehlerstatus werden in passende Fehlerklassen übersetzt, ohne die VIN zu nennen', async () => {

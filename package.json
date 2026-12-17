@@ -1,6 +1,6 @@
 {
   "name": "@compeso/node-red-contrib-mercedes",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Node-RED-Nodes für Mercedes-Benz-Elektrofahrzeuge: Ladestand, Reichweite, Ladedaten, Verriegelung, Türen und Fenster lesen; Laden, Klima und Verriegeln steuern. Über die inoffizielle App-API.",
   "license": "MIT",
   "repository": {

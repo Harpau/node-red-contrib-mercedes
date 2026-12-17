@@ -2,9 +2,10 @@
 
 const crypto = require('node:crypto');
 const path = require('node:path');
-const { MercedesClient, FileTokenStore, AuthError, REGIONS } = require('../lib');
+const { MercedesClient, FileTokenStore, LastKnown, AuthError, REGIONS } = require('../lib');
 
-const VEHICLE_CACHE_MS = 5 * 60_000;
+// So lange gilt die Fahrzeugliste ohne neue Abfrage.
+const VEHICLE_MAX_AGE_MS = 5 * 60_000;
 const MIN_RECONNECT_SECONDS = 30;
 const DEFAULT_RECONNECT_SECONDS = 60;
 
@@ -63,16 +64,35 @@ module.exports = function (RED) {
       save: (data) => file.save({ ...data, user: userHash }),
     };
 
+    const logger = {
+      debug: (message) => node.debug(message),
+      info: (message) => node.log(message),
+      warn: (message) => node.warn(message),
+    };
+
+    // Fahrzeugliste und Fähigkeiten der Fahrzeuge ändern sich selten. Ihr letzter Stand
+    // liegt neben dem Token, damit Befehle und Dialoge auch dann funktionieren, wenn
+    // Mercedes diese Abfragen vorübergehend nicht beantwortet, selbst nach einem Neustart.
+    const knownFile = new FileTokenStore(path.join(RED.settings.userDir || process.cwd(), 'mercedes', `${node.id}.known.json`));
+    const lastKnown = new LastKnown({
+      store: {
+        // Wie das Token gehört der Stand zu einem Konto und einer Region.
+        async load() {
+          const stored = await knownFile.load();
+          return stored && stored.user === userHash && stored.region === node.region ? stored : null;
+        },
+        save: (data) => knownFile.save({ ...data, user: userHash, region: node.region }),
+      },
+      logger,
+    });
+
     node.client = createClient({
       region: node.region,
       tokenStore,
       credentials: hasCredentials ? async () => ({ email, password }) : null,
       timeZone,
-      logger: {
-        debug: (message) => node.debug(message),
-        info: (message) => node.log(message),
-        warn: (message) => node.warn(message),
-      },
+      logger,
+      lastKnown,
       socket: { reconnectDelayMs: reconnectSeconds * 1000 },
     });
 
@@ -132,22 +152,25 @@ module.exports = function (RED) {
       return () => subscribers.delete(listener);
     };
 
-    let vehicleCache = null;
-    /** Fahrzeuge des Kontos für die Auswahl im Editor. */
+    /**
+     * Fahrzeuge des Kontos für die Auswahl im Editor und für Befehle ohne eingetragene
+     * VIN. Antwortet Mercedes vorübergehend nicht, gilt die zuletzt bekannte Liste.
+     */
     node.getVehicles = async () => {
-      if (vehicleCache && Date.now() - vehicleCache.time < VEHICLE_CACHE_MS) return vehicleCache.list;
-      const vehicles = await node.client.getVehicles();
-      const list = vehicles.map(({ vin, model, licensePlate }) => ({ vin, model, licensePlate }));
-      vehicleCache = { time: Date.now(), list };
-      return list;
+      const { value } = await lastKnown.get(
+        'vehicles',
+        async () => (await node.client.getVehicles()).map(({ vin, model, licensePlate }) => ({ vin, model, licensePlate })),
+        { maxAgeMs: VEHICLE_MAX_AGE_MS, label: 'die Fahrzeugliste' },
+      );
+      return value;
     };
 
     node.on('close', function (removed, done) {
       subscribers.clear();
       Promise.resolve()
         .then(() => node.client.disconnect())
-        // Wird der Node gelöscht, verschwindet auch sein Token.
-        .then(() => (removed ? file.clear() : undefined))
+        // Wird der Node gelöscht, verschwinden auch sein Token und der gemerkte Stand.
+        .then(() => (removed ? Promise.all([file.clear(), knownFile.clear()]) : undefined))
         .catch((error) => node.warn(error.message))
         .then(() => done());
     });

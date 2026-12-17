@@ -93,6 +93,14 @@ prüfen die Nodes jeden Befehl vor dem Senden. Bei der Ladegrenze sind es meist 
 bis zu zwei Minuten gewartet; bleibt sie aus, kann der Befehl trotzdem noch ausgeführt
 werden.
 
+Diese Angaben und die Fahrzeugliste fragen die Nodes bei Mercedes ab und merken sie sich.
+Beantwortet Mercedes eine dieser Abfragen vorübergehend nicht, etwa mit HTTP 502, gilt der
+zuletzt bekannte Stand weiter, auch nach einem Neustart von Node-RED: Er liegt neben dem
+Token unter `mercedes/` im Benutzerverzeichnis. Befehle funktionieren dann wie gewohnt,
+das Protokoll nennt die Störung einmal, und der Dialog zeigt, von wann seine Auswahl
+stammt. Nur solange noch kein Stand bekannt ist, scheitert ein Befehl in dieser Lage; er
+wird dann nicht gesendet.
+
 Lehnt Mercedes die Zugangsdaten ab, sendet der Konto-Node sie bis zum nächsten Deploy
 nicht erneut, damit wiederholte Fehlversuche das Konto nicht sperren.
 
@@ -272,11 +280,19 @@ alle Namen. `getAvailableCommands(vin)` liefert die Befehle, die das Fahrzeug an
 `describeCommands(vin)` zusätzlich die Werte, die es dafür nennt (Bereich der
 Ladegrenze, Ladeprogramme, Temperaturzonen).
 
+Was ein Fahrzeug annimmt, fragt die Bibliothek bei Mercedes ab; die Antwort gilt zehn
+Minuten. Scheitert die nächste Abfrage vorübergehend (Netzwerk, HTTP 429 oder 5xx), gilt
+der zuletzt bekannte Stand weiter; `describeCommands` meldet das mit `stale: true` und
+nennt in `updatedAt` den Zeitpunkt der Abfrage. Über einen Neustart bleibt der Stand
+erhalten, wenn `MercedesClient` eine Ablage bekommt:
+`lastKnown: new LastKnown({ store })` mit `store.load()` und `store.save(data)`.
+
 Die Live-Verbindung muss gestartet sein. Wartet sie gerade auf den nächsten Aufbau, wird
 für den Befehl sofort verbunden. Das Ereignis `command` meldet den Fortschritt. Fehler
 kommen als `CommandError` mit einem `code`: `UNSUPPORTED`, `INVALID`, `BUSY`,
-`NOT_CONNECTED`, `NO_STATE`, `TIMEOUT` oder `FAILED` (dann mit den Meldungen des
-Fahrzeugs in `errors`).
+`NOT_CONNECTED`, `NO_CAPABILITIES` (Abfrage bei Mercedes gestört und noch kein Stand
+bekannt), `NO_STATE`, `TIMEOUT` oder `FAILED` (dann mit den Meldungen des Fahrzeugs in
+`errors`).
 
 An einem echten Fahrzeug erprobt (Dezember 2026, Head-Unit NTG7) sind Ladegrenze,
 Ladeprogramm, Vorklimatisierung, Verriegeln, Schiebedach schließen, Lichtsignal,
@@ -313,8 +329,9 @@ Ladeleistung und Ladeende fehlen dort.
 | [lib/vehicle-state.js](lib/vehicle-state.js) | Zusammenführen der Updates, einheitlicher Fahrzeugzustand |
 | [lib/vehicle-details.js](lib/vehicle-details.js) | Verriegelung, Türen, Fenster, Reifen, Warnungen und Fahrtdaten für den Fahrzeugzustand |
 | [lib/commands.js](lib/commands.js) | Befehle an das Fahrzeug, Prüfung gegen dessen Fähigkeiten, Auswertung der Bestätigung, Abfrage der unterstützten Befehle |
+| [lib/last-known.js](lib/last-known.js) | Zuletzt bekannter Stand von Fahrzeugliste und Fähigkeiten als Rückfall bei Störungen |
 | [lib/client.js](lib/client.js) | `MercedesClient`, der Einstiegspunkt |
-| [nodes/mercedes-account.js](nodes/mercedes-account.js) | Konfigurations-Node: Konto, gemeinsame Verbindung, Token-Ablage |
+| [nodes/mercedes-account.js](nodes/mercedes-account.js) | Konfigurations-Node: Konto, gemeinsame Verbindung, Ablage für Token und zuletzt bekannten Stand |
 | [nodes/mercedes-vehicle.js](nodes/mercedes-vehicle.js) | Fahrzeug-Node: Ausgabe bei Änderung, bei jedem Update oder auf Anfrage |
 | [nodes/mercedes-command.js](nodes/mercedes-command.js) | Befehls-Node: sendet einen Befehl je eingehender Nachricht |
 | `nodes/locales/` | Beschriftungen und Hilfetexte auf Deutsch und Englisch |
