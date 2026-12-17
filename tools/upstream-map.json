@@ -40,8 +40,8 @@
     {
       "pattern": "custom_components/mbapi2020/webapi.py",
       "category": "logic",
-      "targets": ["lib/rest.js"],
-      "note": "REST-Zugriff: Fahrzeugliste, Fähigkeiten, Widget-Daten"
+      "targets": ["lib/rest.js", "lib/last-known.js"],
+      "note": "REST-Zugriff: Fahrzeugliste, Fähigkeiten, Widget-Daten; lib/last-known.js hält Fahrzeugliste und Fähigkeiten bei Störungen vor (eigene Ergänzung)"
     },
     {
       "pattern": "custom_components/mbapi2020/client.py",
