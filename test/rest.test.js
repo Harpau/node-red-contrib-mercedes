@@ -129,3 +129,22 @@ test('getWidgetAttributes dekodiert die Antwort und kann das Android-Profil verw
   assert.equal(call.url.searchParams.get('usecase'), 'widget_tank');
   assert.equal(call.headers['ris-os-name'], 'android');
 });
+
+test('getWidgetAttributes meldet eine Fehlerantwort als ApiError, statt sie zu dekodieren', async () => {
+  // Abgleich mit mbapi2020 7ab7eca: Dort ging die leere Antwort auf HTTP 400 als Daten an den
+  // Protobuf-Parser und ergab einen leeren Datensatz ohne Hinweis auf den Fehler.
+  const { rest, apiCalls } = createRest({
+    'GET /v1/vehicle/VIN00000000000001/vehicleattributes': () => ({ status: 400 }),
+  });
+
+  await assert.rejects(rest.getWidgetAttributes('VIN00000000000001'), (error) => {
+    assert.ok(error instanceof ApiError);
+    assert.equal(error.status, 400);
+    assert.match(error.message, /vehicleattributes.*HTTP 400/);
+    assert.doesNotMatch(error.message, /VIN00000000000001/);
+    return true;
+  });
+  const [call] = apiCalls();
+  assert.equal(call.url.host, 'widget.emea-prod.mobilesdk.mercedes-benz.com');
+  assert.equal(call.url.searchParams.get('usecase'), 'widget_tank');
+});

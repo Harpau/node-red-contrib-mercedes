@@ -506,6 +506,48 @@ test('altes Format: Zahlen werden zu Enum-Namen, Meilen zu Kilometern', () => {
   });
 });
 
+test('Ladeende ohne Wert: Die Status 1, 3 und 4 löschen die zuletzt gemeldete Uhrzeit', () => {
+  // Abgleich mit mbapi2020 61a64fe: Ältere Fahrzeuge senden endofchargetime ohne Wert,
+  // solange sie nicht laden, mit 1 (nicht empfangen), 3 (ungültig) oder 4 (nicht verfügbar).
+  // Die zuvor gemeldete Uhrzeit darf dann nicht stehen bleiben.
+  const charging = {
+    vin: VIN,
+    full_update: true,
+    attributes: {
+      chargingactive: { bool_value: true },
+      chargingstatus: { int_value: 0 },
+      chargeCouplerACStatus: { int_value: 0 },
+      endofchargetime: { int_value: 390 },
+    },
+  };
+  for (const [status, name] of [
+    [1, 'NOT_RECEIVED'],
+    [3, 'INVALID'],
+    [4, 'NOT_AVAILABLE'],
+  ]) {
+    const state = new VehicleState(VIN);
+    state.applyVep(vepUpdate(charging));
+    assert.equal(summarize(state).endOfCharge, '2026-12-16T05:30:00.000Z');
+
+    const changed = state.applyVep(vepUpdate({ attributes: { endofchargetime: { nil_value: true, status } } }));
+
+    assert.deepEqual(changed, ['endofchargetime'], `Status ${status}`);
+    assert.equal(state.get('endofchargetime').status, name);
+    assert.equal(state.get('endofchargetime').value, null);
+    assert.equal(summarize(state).endOfCharge, null, `Status ${status}`);
+    assert.equal(summarize(state).minutesRemaining, null, `Status ${status}`);
+  }
+
+  // Im neuen Format gilt dasselbe für einen Status ohne Wert.
+  const state = stateFrom(
+    idleStatusUpdate(),
+    chargingStatusUpdate({ endofchargetime: { value: 390, metadata: meta() } }),
+  );
+  assert.equal(summarize(state).endOfCharge, '2026-12-16T05:30:00.000Z');
+  state.applyStatus({ fin_or_vin: VIN, endofchargetime: { metadata: meta('VALUE_NOT_RECEIVED'), unit: 'T24H' } });
+  assert.equal(summarize(state).endOfCharge, null);
+});
+
 test('altes Format: Teilupdates ergänzen den Stand', () => {
   const state = new VehicleState(VIN);
   state.applyVep(vepUpdate({ full_update: true, attributes: { soc: { int_value: 64 }, chargingactive: { bool_value: true } } }));

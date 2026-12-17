@@ -65,6 +65,21 @@ test('baut Bestätigungen mit der Sequenznummer der Nachricht', () => {
   );
 });
 
+test('bestätigt user_vehicle_auth_changed_update mit der Sequenznummer', () => {
+  // Abgleich mit mbapi2020 05eabe0: Ohne Bestätigung stellt der Server die Nachricht
+  // bei der nächsten Verbindung erneut zu.
+  const { ClientMessage } = require('../lib/proto');
+  const auth = decodePushMessage(encodePush({ user_vehicle_auth_changed_update: { sequence_number: 42 } }));
+  assert.equal(auth.type, 'user_vehicle_auth_changed_update');
+
+  const acknowledgement = buildAcknowledgement(auth.type, auth.message);
+  assert.ok(acknowledgement, 'keine Bestätigung gebaut');
+  assert.deepEqual(toPlainObject(ClientMessage.decode(acknowledgement)), {
+    acknowledge_user_vehicle_auth_changed_update: { sequence_number: 42 },
+    msg: 'acknowledge_user_vehicle_auth_changed_update',
+  });
+});
+
 test('bestätigt assigned_vehicles und lässt Typen ohne Bestätigung aus', () => {
   const assigned = decodePushMessage(encodePush({ assigned_vehicles: { vins: ['VIN0000000000001'] } }));
   assert.equal(buildAcknowledgement(assigned.type, assigned.message).toString('hex'), 'ba0100');

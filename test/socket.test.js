@@ -226,6 +226,46 @@ test('ohne Zugangsdaten wird bei HTTP 429 nicht neu angemeldet', async (t) => {
   assert.equal(server.handshakes.length, 1);
 });
 
+test('nach stop während einer Sperre verbindet start wieder', async (t) => {
+  // Abgleich mit mbapi2020 d23e05d: Dort blieb nach einem abgebrochenen Handshake-Versuch
+  // ein Merker gesetzt, der jeden späteren Verbindungsaufbau verhinderte.
+  let reject = true;
+  const server = await createSocketServer(() => (reject ? 429 : true));
+  let finishRelogin;
+  const auth = createAuthStub({
+    canRelogin: true,
+    relogin: () =>
+      new Promise((resolve) => {
+        finishRelogin = resolve;
+      }),
+  });
+  const { socket } = createSocket(server, { auth, blockedRetryLimit: 0, blockedPauseMs: 60 * 60_000 });
+  t.after(async () => {
+    await socket.stop();
+    await server.close();
+  });
+
+  // stop, während die Neuanmeldung nach dem 429 noch läuft
+  socket.start();
+  await waitFor(() => finishRelogin, { label: 'Neuanmeldung begonnen' });
+  await socket.stop();
+  finishRelogin();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(socket.state, STATE.STOPPED);
+  assert.equal(server.handshakes.length, 1);
+
+  // stop während der langen Pause nach der Sperre
+  socket.start();
+  await waitFor(() => socket.state === STATE.BLOCKED, { label: 'gesperrt' });
+  await socket.stop();
+  assert.equal(server.handshakes.length, 2);
+
+  reject = false;
+  socket.start();
+  await waitFor(() => socket.isConnected, { label: 'verbunden nach Neustart' });
+  assert.equal(server.handshakes.length, 3);
+});
+
 test('bei HTTP 401 im Handshake wird das Token als abgelaufen markiert', async (t) => {
   const server = await createSocketServer((request, count) => (count === 1 ? 401 : true));
   const { socket, auth, errors } = createSocket(server);
