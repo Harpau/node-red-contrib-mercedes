@@ -50,6 +50,12 @@
       "note": "Ablauf der Sitzung, Verarbeitung der Nachrichten und Befehle an das Fahrzeug"
     },
     {
+      "pattern": "custom_components/mbapi2020/__init__.py",
+      "category": "logic",
+      "targets": ["lib/rest.js", "lib/commands.js", "lib/last-known.js"],
+      "note": "Einrichtung in Home Assistant; darin auch das Zusammenstellen der Fahrzeugliste und der Umgang mit gescheiterten Abfragen der Fähigkeiten. Nur diese beiden Teile betreffen dieses Projekt"
+    },
+    {
       "pattern": "custom_components/mbapi2020/car.py",
       "category": "logic",
       "targets": ["lib/vehicle-state.js", "lib/vehicle-details.js"],
@@ -99,7 +105,7 @@
       "note": "Entitäten von Home Assistant"
     },
     {
-      "pattern": "custom_components/mbapi2020/{__init__,config_flow,coordinator,diagnostics,repairs,system_health}.py",
+      "pattern": "custom_components/mbapi2020/{config_flow,coordinator,diagnostics,repairs,system_health}.py",
       "category": "ignore",
       "note": "Einbindung in Home Assistant"
     },

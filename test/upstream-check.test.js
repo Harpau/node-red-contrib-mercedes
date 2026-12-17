@@ -48,12 +48,13 @@ test('die Zuordnung ordnet die Dateien von mbapi2020 den erwarteten Kategorien z
   assert.equal(categoryOf(`${COMPONENT}/proto/vehicle_events_pb2.py`), 'schema');
   assert.equal(categoryOf(`${COMPONENT}/const.py`), 'constants');
   assert.deepEqual(classify(`${COMPONENT}/oauth.py`, rules).targets, ['lib/auth.js']);
-  for (const name of ['app_version', 'websocket', 'ws_pause', 'webapi', 'client', 'car', 'vsu_helper', 'vsu_enums', 'errors', 'helper']) {
+  // __init__.py richtet Home Assistant ein, stellt aber auch die Fahrzeugliste zusammen.
+  for (const name of ['app_version', 'websocket', 'ws_pause', 'webapi', 'client', '__init__', 'car', 'vsu_helper', 'vsu_enums', 'errors', 'helper']) {
     assert.equal(categoryOf(`${COMPONENT}/${name}.py`), 'logic', name);
   }
   for (const file of [
     `${COMPONENT}/sensor.py`,
-    `${COMPONENT}/__init__.py`,
+    `${COMPONENT}/coordinator.py`,
     `${COMPONENT}/config_flow.py`,
     `${COMPONENT}/services.yaml`,
     `${COMPONENT}/manifest.json`,
