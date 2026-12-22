@@ -282,6 +282,53 @@ test('Ladeende am selben Wochentag und um Mitternacht', () => {
   assert.equal(summarize(midnight).minutesRemaining, 120);
 });
 
+test('ein überschrittenes Ladeende springt nach Mitternacht nicht um eine Woche', () => {
+  // Ende laut Fahrzeug: Montag, 23:50 Uhr. Es lädt darüber hinaus weiter.
+  const state = stateFrom(
+    idleStatusUpdate(),
+    chargingStatusUpdate({
+      endofchargetime: { value: 1430, metadata: meta() },
+      // Montag ist der erste Enum-Wert und fehlt deshalb als Wert.
+      endof_charge_time_weekday: { metadata: meta() },
+    }),
+  );
+  const at = (time) => {
+    const { endOfCharge, minutesRemaining } = summarizeEv(state, { now: new Date(time), timeZone: TZ });
+    return { endOfCharge, minutesRemaining };
+  };
+  const end = '2026-12-14T22:50:00.000Z';
+
+  // Montag 23:45 Uhr, Montag 23:55 Uhr und Dienstag 00:05 Uhr in Berlin
+  assert.deepEqual(at('2026-12-14T22:45:00Z'), { endOfCharge: end, minutesRemaining: 5 });
+  assert.deepEqual(at('2026-12-14T22:55:00Z'), { endOfCharge: end, minutesRemaining: 0 });
+  assert.deepEqual(at('2026-12-14T23:05:00Z'), { endOfCharge: end, minutesRemaining: 0 });
+  // Ein Ende in drei Tagen bleibt in der Zukunft: Freitag 23:50 Uhr.
+  assert.deepEqual(at('2026-12-18T22:50:00Z'), { endOfCharge: '2026-12-21T22:50:00.000Z', minutesRemaining: 4320 });
+});
+
+test('toObject liefert eine Kopie und lässt den Standort auf Wunsch weg', () => {
+  const state = stateFrom(idleStatusUpdate(), {
+    fin_or_vin: VIN,
+    position_lat: { value: 48.5, metadata: meta() },
+    position_long: { value: 9.25, metadata: meta() },
+    position_heading: { value: 180, metadata: meta() },
+    smart_charging_information: { value: { location_name: 'Zuhause' }, metadata: meta() },
+  });
+
+  const attributes = state.toObject();
+  assert.equal(attributes.positionLat.value, 48.5);
+  attributes.soc.value = -1;
+  attributes.chargePrograms.value.length = 0;
+  assert.equal(state.value('soc'), 78);
+  assert.equal(summarize(state).maxSoc, 80);
+
+  const withoutPosition = state.toObject({ position: false });
+  assert.deepEqual(
+    Object.keys(attributes).filter((key) => !(key in withoutPosition)).sort(),
+    ['positionHeading', 'positionLat', 'positionLong', 'smartChargingInformation'],
+  );
+});
+
 test('ohne Wochentag gilt heute, bei vergangener Uhrzeit morgen', () => {
   const weekday = { endof_charge_time_weekday: { value: 'WEEKDAY_NOT_SET', metadata: meta() } };
   const today = stateFrom(

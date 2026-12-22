@@ -116,9 +116,10 @@ async function setup(
     known = null,
     loginRoutes = {},
     commandAnswer = () => ({ states: ['FINISHED'] }),
+    onUpgrade,
   },
 ) {
-  const server = await createSocketServer();
+  const server = await createSocketServer(onUpgrade);
   // Der Server beantwortet Befehle mit den Statusmeldungen aus `commandAnswer`.
   const commandRequests = [];
   server.wss.on('connection', (ws) => {
@@ -188,6 +189,7 @@ async function setup(
   t.after(async () => {
     await helper.unload();
     accountNode.setClientFactory();
+    accountNode.setUnusedDisconnectDelay();
     await server.close();
   });
 
@@ -1026,4 +1028,173 @@ test('der gemerkte Stand eines anderen Kontos wird nicht verwendet', async (t) =
   const stored = JSON.parse(fs.readFileSync(knownFile('acc'), 'utf8'));
   assert.equal(stored.user, sha256('neu@example.com'));
   assert.doesNotMatch(JSON.stringify(stored), /Fremdes Fahrzeug|geheim|neu@example\.com/);
+});
+
+// ---------------------------------------------------------------------------
+// Unabhängige Nachrichten, Statusanzeige und Deploy
+// ---------------------------------------------------------------------------
+
+test('ein Flow, der seine Nachricht verändert, stört weder den Vergleich noch andere Nodes', async (t) => {
+  const flow = [
+    ...baseFlow({ attributes: true }),
+    { id: 'veh2', type: 'mercedes-vehicle', account: 'acc', vin: '', output: 'change', wires: [['out2']] },
+    { id: 'out2', type: 'helper' },
+  ];
+  const { server, messages, account } = await setup(t, { flow });
+  helper.getNode('out').on('input', (msg) => {
+    msg.payload.soc = 'verändert';
+    msg.attributes.soc.value = -1;
+  });
+  const others = [];
+  helper.getNode('out2').on('input', (msg) => others.push(msg));
+  await connected(server);
+
+  server.connections[0].send(fullUpdate());
+  await waitFor(() => messages.length === 1 && others.length === 1, { label: 'erste Nachrichten' });
+  // Dasselbe Update noch einmal: Es hat sich nichts geändert.
+  server.connections[0].send(statusUpdate(VIN, { soc: { value: 78, metadata: meta } }));
+  await pause(80);
+
+  assert.equal(messages.length, 1);
+  assert.equal(others.length, 1);
+  assert.equal(others[0].payload.soc, 78);
+  assert.equal(account.client.getEvState(VIN).soc, 78);
+});
+
+test('msg.attributes enthält den Standort nur, wenn er im Node eingeschaltet ist', async (t) => {
+  const flow = [
+    ...baseFlow({ attributes: true }),
+    { id: 'pos', type: 'mercedes-vehicle', account: 'acc', vin: '', output: 'change', attributes: true, position: true, wires: [['posOut']] },
+    { id: 'posOut', type: 'helper' },
+  ];
+  const { server, messages, vehicle } = await setup(t, { flow });
+  const withPosition = [];
+  helper.getNode('posOut').on('input', (msg) => withPosition.push(msg));
+  await connected(server);
+
+  server.connections[0].send(
+    statusUpdate(
+      VIN,
+      {
+        soc: { value: 78, metadata: meta },
+        position_lat: { value: 48.5, metadata: meta },
+        position_long: { value: 9.25, metadata: meta },
+        position_heading: { value: 180, metadata: meta },
+      },
+      true,
+    ),
+  );
+  await waitFor(() => messages.length === 1 && withPosition.length === 1, { label: 'erste Nachrichten' });
+  vehicle.receive({ payload: true });
+  await waitFor(() => messages.length === 2, { label: 'Antwort auf Anfrage' });
+
+  assert.equal(withPosition[0].attributes.positionLat.value, 48.5);
+  for (const msg of messages) {
+    assert.equal(msg.attributes.soc.value, 78);
+    assert.doesNotMatch(JSON.stringify(msg), /position|48\.5|9\.25/i);
+  }
+});
+
+test('ein Ausfall der Verbindung ist am Status zu sehen, ein kurzer Abbruch nicht', async (t) => {
+  let available = true;
+  const { server, messages, vehicle, account } = await setup(t, { flow: baseFlow(), onUpgrade: () => (available ? true : 503) });
+  const statuses = [];
+  vehicle.on('call:status', (call) => statuses.push(call.args[0]));
+  await connected(server);
+  server.connections[0].send(fullUpdate());
+  await waitFor(() => messages.length === 1, { label: 'erste Nachricht' });
+  const healthy = { fill: 'green', shape: 'dot', text: '78 % · 267 km' };
+  assert.deepEqual(statuses.at(-1), healthy);
+
+  // Die Verbindung bricht ab, der nächste Versuch gelingt: Der Status bleibt, wie er ist.
+  const before = statuses.length;
+  server.connections[0].terminate();
+  await waitFor(() => server.connections.length === 2 && account.connection.state === 'connected', { label: 'Neuverbindung' });
+  assert.equal(statuses.length, before);
+
+  // Der Server nimmt keine Verbindung mehr an.
+  available = false;
+  server.connections[1].terminate();
+  await waitFor(() => statuses.at(-1).fill === 'yellow', { label: 'gelber Status' });
+  assert.match(account.connection.error, /HTTP 503/);
+
+  available = true;
+  await waitFor(() => statuses.at(-1).fill === 'green', { label: 'grüner Status nach dem Ausfall' });
+  assert.deepEqual(statuses.at(-1), healthy);
+});
+
+test('der Befehls-Node zeigt eine Sperre nur, solange sie besteht', async (t) => {
+  let blocked = true;
+  const { server, messages, command, account } = await setup(t, {
+    flow: commandFlow({ command: 'lock' }),
+    onUpgrade: () => (blocked ? 429 : true),
+  });
+  // Der Status kann schon vor dem ersten Zugriff des Tests gesetzt sein.
+  const statuses = () => command.status.args.map(([status]) => status);
+  await waitFor(() => statuses().at(-1)?.fill === 'red', { label: 'gesperrt' });
+
+  blocked = false;
+  await waitFor(() => account.connection.state === 'connected', { label: 'verbunden' });
+  assert.deepEqual(statuses().at(-1), {});
+
+  // Das Ergebnis eines Befehls bleibt dagegen auch über eine Neuverbindung hinweg stehen.
+  command.receive({ payload: true });
+  await waitFor(() => messages.length === 1, { label: 'Ergebnis des Befehls' });
+  server.connections.at(-1).terminate();
+  await waitFor(() => server.connections.length === 2, { label: 'Neuverbindung' });
+  await pause(50);
+  assert.equal(statuses().at(-1).fill, 'green');
+});
+
+test('nach einem Deploy der geänderten Nodes zeigt der Fahrzeug-Node die bekannten Daten', async (t) => {
+  const { server, messages } = await setup(t, { flow: baseFlow() });
+  await connected(server);
+  server.connections[0].send(fullUpdate());
+  await waitFor(() => messages.length === 1, { label: 'erste Nachricht' });
+
+  await helper.setFlows(baseFlow({ output: 'update' }), 'nodes');
+  const vehicle = helper.getNode('veh');
+  await waitFor(() => vehicle.status.called, { label: 'Status des neuen Nodes' });
+
+  assert.deepEqual(vehicle.status.args.at(-1)[0], { fill: 'green', shape: 'dot', text: '78 % · 267 km' });
+  // Die Verbindung blieb dabei bestehen.
+  assert.equal(server.handshakes.length, 1);
+});
+
+test('ohne Fahrzeug- und Befehls-Nodes endet die Verbindung und beginnt mit dem nächsten wieder', async (t) => {
+  accountNode.setUnusedDisconnectDelay(60);
+  const { server, account } = await setup(t, { flow: baseFlow() });
+  await connected(server);
+
+  const [accountConfig, , out] = baseFlow();
+  await helper.setFlows([accountConfig, out], 'nodes');
+  assert.equal(helper.getNode('acc'), account);
+  await waitFor(() => server.wss.clients.size === 0, { label: 'Verbindung getrennt' });
+  await pause(80);
+  assert.equal(account.connection.state, 'stopped');
+  assert.equal(server.handshakes.length, 1);
+
+  await helper.setFlows(baseFlow(), 'nodes');
+  await waitFor(() => account.connection.state === 'connected', { label: 'erneut verbunden' });
+  assert.equal(server.handshakes.length, 2);
+});
+
+test('eine Node-ID mit Pfadangaben führt nicht aus dem Ordner heraus', async (t) => {
+  const victim = path.join(userDir, 'opfer.json');
+  fs.writeFileSync(victim, 'unverändert');
+  t.after(() => fs.rmSync(victim, { force: true }));
+  const id = '../opfer';
+  const [accountConfig, vehicle, out] = baseFlow();
+  const { server } = await setup(t, {
+    flow: [{ ...accountConfig, id }, { ...vehicle, account: id }, out],
+    token: null,
+    credentials: { [id]: { email: 'user@example.com', password: 'geheim' } },
+  });
+  await connected(server);
+
+  // Das Token liegt im vorgesehenen Ordner, unter dem Hash der ID.
+  assert.deepEqual(fs.readdirSync(path.join(userDir, 'mercedes')), [`id-${sha256(id)}.json`]);
+  await helper.getNode(id).close(true);
+  assert.deepEqual(fs.readdirSync(path.join(userDir, 'mercedes')), []);
+  assert.equal(fs.readFileSync(victim, 'utf8'), 'unverändert');
 });

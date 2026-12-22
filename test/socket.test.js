@@ -166,6 +166,46 @@ test('keepAlive hält die Verbindung trotz Leerlauf offen', async (t) => {
   await waitFor(() => server.handshakes.length === 2, { label: 'Neuverbindung nach Zündung aus' });
 });
 
+test('bleiben die Antworten auf Pings aus, wird die Verbindung neu aufgebaut', async (t) => {
+  let answering = true;
+  const server = await createSocketServer(undefined, { autoPong: false });
+  server.wss.on('connection', (ws) => ws.on('ping', () => answering && ws.pong()));
+  // Wie bei eingeschalteter Zündung: Die Verbindung bleibt trotz Leerlauf offen.
+  const { socket, errors } = createSocket(server, { pingIntervalMs: 40, keepAlive: () => true });
+  t.after(async () => {
+    await socket.stop();
+    await server.close();
+  });
+
+  socket.start();
+  await waitFor(() => socket.isConnected, { label: 'verbunden' });
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  // Solange der Server antwortet, bleibt die Verbindung bestehen.
+  assert.equal(server.handshakes.length, 1);
+  assert.equal(errors.length, 0);
+
+  answering = false;
+  await waitFor(() => server.handshakes.length === 2, { label: 'Neuverbindung' });
+  assert.match(errors[0].message, /antwortet nicht mehr/);
+});
+
+test('ein Server, der Pings nie beantwortet, behält seine Verbindung', async (t) => {
+  let pings = 0;
+  const server = await createSocketServer(undefined, { autoPong: false });
+  server.wss.on('connection', (ws) => ws.on('ping', () => (pings += 1)));
+  const { socket, errors } = createSocket(server, { pingIntervalMs: 20, keepAlive: () => true });
+  t.after(async () => {
+    await socket.stop();
+    await server.close();
+  });
+
+  socket.start();
+  await waitFor(() => pings >= 5, { label: 'mehrere Pings ohne Antwort' });
+  assert.ok(socket.isConnected);
+  assert.equal(server.handshakes.length, 1);
+  assert.equal(errors.length, 0);
+});
+
 test('bei HTTP 429 wird neu angemeldet und danach wieder verbunden', async (t) => {
   const server = await createSocketServer((request, count) => (count === 1 ? 429 : true));
   const auth = createAuthStub({ canRelogin: true });

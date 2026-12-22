@@ -256,6 +256,55 @@ test('abgelehnte Zugangsdaten werden nicht erneut gesendet', async () => {
   assert.equal(await auth.getAccessToken(), 'access-new');
 });
 
+test('eine Störung beim Start der Anmeldung gilt nicht als abgelehnte Zugangsdaten', async () => {
+  const disturbances = {
+    Wartungsseite: { status: 200, body: '<html>Wartung</html>' },
+    'HTTP 403': { status: 403, body: 'Forbidden' },
+  };
+  for (const [name, answer] of Object.entries(disturbances)) {
+    let disturbed = true;
+    const fetchImpl = createLoginServer({
+      'GET /as/authorization.oauth2': () =>
+        disturbed ? answer : { status: 302, headers: { location: `/ciam/auth/login?resume=${encodeURIComponent(RESUME_PATH)}` } },
+    });
+    const auth = createAuth(fetchImpl, { credentials: async () => ({ email: 'user@example.com', password: 'geheim' }) });
+
+    await assert.rejects(auth.relogin(), TemporaryError, name);
+    // Bis hierher wurde weder E-Mail noch Passwort gesendet.
+    assert.equal(find(fetchImpl, 'POST', '/ciam/auth/login/user').length, 0, name);
+    assert.equal(find(fetchImpl, 'POST', '/ciam/auth/login/pass').length, 0, name);
+
+    // Nach der Störung gelingt die automatische Anmeldung ohne Neustart.
+    disturbed = false;
+    assert.equal((await auth.relogin()).access_token, 'access-new', name);
+  }
+});
+
+test('ein Serverfehler nach angenommenem Passwort sperrt die automatische Anmeldung nicht', async () => {
+  let disturbed = true;
+  const fetchImpl = createLoginServer({
+    [`POST ${RESUME_PATH}`]: () =>
+      disturbed ? { status: 503 } : { status: 302, headers: { location: 'rismycar://login-callback?code=CODE123' } },
+  });
+  const auth = createAuth(fetchImpl, { credentials: async () => ({ email: 'user@example.com', password: 'geheim' }) });
+
+  await assert.rejects(auth.relogin(), TemporaryError);
+  disturbed = false;
+  assert.equal((await auth.relogin()).access_token, 'access-new');
+});
+
+test('eine unklare Antwort auf das Passwort sperrt die automatische Anmeldung', async () => {
+  // Ob das Passwort geprüft wurde, ist hier offen; es wird deshalb nicht noch einmal gesendet.
+  const fetchImpl = createLoginServer({
+    'POST /ciam/auth/login/pass': () => ({ status: 200, body: '<html>Wartung</html>' }),
+  });
+  const auth = createAuth(fetchImpl, { credentials: async () => ({ email: 'user@example.com', password: 'geheim' }) });
+
+  await assert.rejects(auth.relogin(), AuthError);
+  await assert.rejects(auth.relogin(), AuthError);
+  assert.equal(find(fetchImpl, 'POST', '/ciam/auth/login/pass').length, 1);
+});
+
 test('nach einem vorübergehenden Fehler wartet die automatische Neuanmeldung fünf Minuten', async () => {
   const fetchImpl = createLoginServer({ 'POST /ciam/auth/login/user': () => ({ status: 503 }) });
   let asked = 0;

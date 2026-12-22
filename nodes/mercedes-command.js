@@ -46,14 +46,22 @@ module.exports = function (RED) {
     }
 
     let running = 0;
+    // true, solange der Status eine Störung der Verbindung zeigt und nicht einen Befehl
+    let showsConnection = false;
     // Befehle brauchen die Live-Verbindung; das Abonnement startet sie.
     const unsubscribe = account.subscribe({
       connection(info) {
         if (running > 0) return;
         if (info.state === 'auth-required') {
+          showsConnection = true;
           node.status({ fill: 'red', shape: 'ring', text: RED._('mercedes-command.status.auth-required') });
         } else if (info.state === 'blocked') {
+          showsConnection = true;
           node.status({ fill: 'red', shape: 'ring', text: RED._('mercedes-command.status.blocked') });
+        } else if (info.state === 'connected' && showsConnection) {
+          // Das Ergebnis eines Befehls bleibt stehen, nur die Störung verschwindet.
+          showsConnection = false;
+          node.status({});
         }
       },
     });
@@ -114,6 +122,7 @@ module.exports = function (RED) {
     node.on('input', async (msg, send, done) => {
       const name = configuredCommand === FROM_MESSAGE ? msg.command : configuredCommand;
       running += 1;
+      showsConnection = false;
       node.status({ fill: 'blue', shape: 'dot', text: RED._('mercedes-command.status.sending') });
       try {
         if (!COMMAND_NAMES.includes(name)) {

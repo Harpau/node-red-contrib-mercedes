@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const http = require('node:http');
 const { CookieJar, request } = require('../lib/http');
 const { TemporaryError } = require('../lib/errors');
 const { createFetchMock } = require('./helpers');
@@ -94,4 +95,27 @@ test('request meldet Netzwerkfehler als TemporaryError', async () => {
     assert.match(error.message, /id\.example\.com.*ECONNREFUSED/);
     return true;
   });
+});
+
+test('bricht die Antwort mitten im Text ab, gilt das als vorübergehend', async (t) => {
+  // Der Server kündigt mehr an, als er sendet: Einmal trennt er, einmal schweigt er.
+  const server = http.createServer((incoming, response) => {
+    response.writeHead(200, { 'content-length': 1000 });
+    response.write('{"a":');
+    if (incoming.url === '/abbruch') setTimeout(() => response.destroy(), 20);
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  for (const [path, timeoutMs] of [['/abbruch', 5_000], ['/schweigen', 100]]) {
+    await assert.rejects(request(`${base}${path}`, { timeoutMs }), (error) => {
+      assert.ok(error instanceof TemporaryError, `${path}: ${error.name}`);
+      assert.match(error.message, /Antwort von 127\.0\.0\.1:\d+ unvollständig/);
+      return true;
+    });
+  }
 });

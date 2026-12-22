@@ -87,12 +87,24 @@ module.exports = function (RED) {
       return;
     }
 
+    const matches = (candidate) => !vin || candidate === vin;
+    const getEv = (eventVin) => account.client.getEvState(eventVin, { position: withPosition });
+
+    /**
+     * Zuletzt gemeldetes Fahrzeug, von dem das Konto schon Daten hat. Werden nur geänderte
+     * Nodes übernommen, läuft die Verbindung weiter, und dieser Node beginnt nicht bei null.
+     */
+    function knownEv() {
+      const [newest] = [...account.client.vehicles.values()]
+        .filter((state) => matches(state.vin) && state.lastUpdate !== null)
+        .sort((a, b) => b.lastUpdate - a.lastUpdate);
+      return newest ? getEv(newest.vin) : null;
+    }
+
     const lastSent = new Map();
     let connection = account.connection;
-    let latest = null;
+    let latest = knownEv();
     let shownStatus = '';
-
-    const matches = (candidate) => !vin || candidate === vin;
 
     function describe(ev) {
       const show = (value) => (value === null || value === undefined ? '–' : value);
@@ -107,10 +119,11 @@ module.exports = function (RED) {
         status = { fill: 'red', shape: 'ring', text: RED._('mercedes-vehicle.status.auth-required') };
       } else if (connection.state === 'blocked') {
         status = { fill: 'red', shape: 'ring', text: RED._('mercedes-vehicle.status.blocked') };
+      } else if (connection.error && connection.state !== 'connected') {
+        // Der letzte Verbindungsversuch ist gescheitert; die Werte wären veraltet.
+        status = { fill: 'yellow', shape: 'ring', text: RED._('mercedes-vehicle.status.error') };
       } else if (latest && HEALTHY_STATES.has(connection.state)) {
         status = { fill: 'green', shape: 'dot', text: describe(latest) };
-      } else if (connection.error && connection.state !== 'connected') {
-        status = { fill: 'yellow', shape: 'ring', text: RED._('mercedes-vehicle.status.error') };
       } else if (connection.state === 'stopped') {
         status = { fill: 'grey', shape: 'ring', text: RED._('mercedes-vehicle.status.stopped') };
       } else {
@@ -124,10 +137,14 @@ module.exports = function (RED) {
       }
     }
 
+    /**
+     * Jede Nachricht bekommt eigene Kopien. Was ein Flow daran ändert, wirkt sich weder auf
+     * den Vergleich mit dem nächsten Update noch auf andere Nodes desselben Kontos aus.
+     */
     function fill(msg, ev, state) {
-      msg.payload = ev;
+      msg.payload = structuredClone(ev);
       if (msg.topic === undefined) msg.topic = ev.vin;
-      if (withAttributes) msg.attributes = state.toObject();
+      if (withAttributes) msg.attributes = state.toObject({ position: withPosition });
       return msg;
     }
 
@@ -138,7 +155,7 @@ module.exports = function (RED) {
       },
       vehicle({ vin: eventVin, ev: summary, state }) {
         if (!matches(eventVin)) return;
-        const ev = withPosition ? account.client.getEvState(eventVin, { position: true }) : summary;
+        const ev = withPosition ? getEv(eventVin) : summary;
         latest = ev;
         updateStatus();
         if (mode === 'request') return;
@@ -163,7 +180,7 @@ module.exports = function (RED) {
       // Kopien entstehen vor dem Befüllen, damit keine das Topic einer anderen erbt.
       const outputs = states.map((state, index) => (index === 0 ? msg : RED.util.cloneMessage(msg)));
       states.forEach((state, index) => {
-        send(fill(outputs[index], account.client.getEvState(state.vin, { position: withPosition }), state));
+        send(fill(outputs[index], getEv(state.vin), state));
       });
       done();
     });

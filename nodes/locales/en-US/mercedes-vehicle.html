@@ -11,7 +11,7 @@
         <dt>changed <span class="property-type">array</span></dt>
         <dd>The names of the fields that changed since the last message. Not set for messages sent on request.</dd>
         <dt class="optional">attributes <span class="property-type">object</span></dt>
-        <dd>All attributes the vehicle reports, each as <code>{value, status, timestamp, unit, displayValue}</code>. Only if enabled.</dd>
+        <dd>All attributes the vehicle reports, each as <code>{value, status, timestamp, unit, displayValue}</code>. Only if enabled. The position is included only if it is enabled as well.</dd>
     </dl>
     <h3>Vehicle state</h3>
     <dl class="message-properties">
@@ -83,6 +83,6 @@
     <h3>Details</h3>
     <p>With the VIN left empty, the node handles all vehicles of the account and sends one message per vehicle. The search button loads the vehicles of a deployed account.</p>
     <p><b>Output</b> controls when the node sends by itself: when one of the values changes (time stamps and the remaining minutes do not count), on every update from the vehicle, or never. A request by an incoming message works in every mode. If no data has arrived yet, the request ends with an error that a Catch node can handle.</p>
-    <p>The position is part of the vehicle state only if it is enabled in the node. Every change of position then triggers a message as well.</p>
-    <p>The node status shows state of charge and range, plus the charging power while charging.</p>
+    <p>The position is part of the output, including <code>msg.attributes</code>, only if it is enabled in the node. Every change of position then triggers a message as well.</p>
+    <p>The node status shows state of charge and range, plus the charging power while charging. If the connection cannot be established, it shows “connection error” until the connection is back; the log states the reason.</p>
 </script>

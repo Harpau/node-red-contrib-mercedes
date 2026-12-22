@@ -56,8 +56,9 @@ Für die Entwicklung lässt sich ein lokaler Checkout einbinden:
 - **mercedes fahrzeug**: gibt den Fahrzeugzustand als `msg.payload` aus, wahlweise bei
   jeder Änderung eines Werts, bei jedem Update des Fahrzeugs oder nur auf Anfrage durch
   eine eingehende Nachricht. Ohne VIN verarbeitet der Node alle Fahrzeuge des Kontos.
-  Der Status unter dem Node zeigt Ladestand und Reichweite. Der Standort des Fahrzeugs
-  gehört nur dann zur Ausgabe, wenn er im Node eingeschaltet ist.
+  Der Status unter dem Node zeigt Ladestand und Reichweite oder, dass die Verbindung
+  ausgefallen ist. Der Standort des Fahrzeugs gehört nur dann zur Ausgabe, auch zu
+  `msg.attributes`, wenn er im Node eingeschaltet ist.
 
 - **mercedes befehl**: sendet bei jeder eingehenden Nachricht einen Befehl an das
   Fahrzeug und gibt das Ergebnis aus, sobald das Fahrzeug ihn bestätigt hat. Der Wert
@@ -102,7 +103,9 @@ stammt. Nur solange noch kein Stand bekannt ist, scheitert ein Befehl in dieser 
 wird dann nicht gesendet.
 
 Lehnt Mercedes die Zugangsdaten ab, sendet der Konto-Node sie bis zum nächsten Deploy
-nicht erneut, damit wiederholte Fehlversuche das Konto nicht sperren.
+nicht erneut, damit wiederholte Fehlversuche das Konto nicht sperren. Dasselbe gilt, wenn
+die Antwort auf das Passwort unklar ist. Ist die Anmeldeseite dagegen nur vorübergehend
+nicht erreichbar, etwa während einer Wartung, versucht er es nach fünf Minuten wieder.
 
 ### Testinstanz für die Entwicklung
 
@@ -151,6 +154,12 @@ selbst neu an; das ist für `listen` nützlich, falls Mercedes die Verbindung sp
 - Kommt 30 Sekunden lang keine Nachricht, wird die Verbindung getrennt und nach
   60 Sekunden wieder aufgebaut. Bei eingeschalteter Zündung bleibt sie offen. So verhält
   sich auch mbapi2020.
+- Auf einer offenen, stillen Verbindung sendet die Bibliothek alle 32 Sekunden einen Ping.
+  Bleibt einer bis zum nächsten unbeantwortet, baut sie die Verbindung neu auf. Das setzt
+  voraus, dass der Server zuvor schon einen Ping beantwortet hat; ob Mercedes das tut, ist
+  nicht erprobt.
+- In Node-RED endet die Verbindung eines Kontos 30 Sekunden, nachdem sein letzter
+  Fahrzeug- oder Befehls-Node entfernt wurde.
 - Mercedes lehnt Verbindungen mit HTTP 429 ab, sobald eine Sitzung in 18 verschiedenen
   Stunden (UTC) Verbindungen aufgebaut hat. Mit hinterlegten Zugangsdaten meldet sich die
   Bibliothek dann neu an, was die Sperre in Europa aufhebt. Bleibt die Sperre bestehen

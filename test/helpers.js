@@ -88,10 +88,11 @@ function createToken(overrides = {}) {
 /**
  * Lokaler WebSocket-Server. `onUpgrade(request)` entscheidet je Handshake:
  * eine Zahl lehnt mit diesem HTTP-Status ab, alles andere nimmt die Verbindung an.
+ * `options` geht an den WebSocketServer.
  */
-async function createSocketServer(onUpgrade = () => true) {
+async function createSocketServer(onUpgrade = () => true, options = {}) {
   const server = http.createServer();
-  const wss = new WebSocketServer({ noServer: true });
+  const wss = new WebSocketServer({ noServer: true, ...options });
   const state = { handshakes: [], connections: [], received: [] };
 
   server.on('upgrade', (request, socket, head) => {
