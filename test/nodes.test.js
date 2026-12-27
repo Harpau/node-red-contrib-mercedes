@@ -1201,3 +1201,256 @@ test('eine Node-ID mit Pfadangaben führt nicht aus dem Ordner heraus', async (t
   assert.deepEqual(fs.readdirSync(path.join(userDir, 'mercedes')), []);
   assert.equal(fs.readFileSync(victim, 'utf8'), 'unverändert');
 });
+
+// ---------------------------------------------------------------------------
+// Verbindung über einen Deploy hinweg
+// ---------------------------------------------------------------------------
+
+/** Vollständiger Deploy: Node-RED schließt alle Nodes und legt sie neu an. */
+async function deploy(flow, credentials) {
+  await helper.setFlows(flow, 'full', credentials);
+  const messages = [];
+  helper.getNode('out')?.on('input', (msg) => messages.push(msg));
+  return { messages, account: helper.getNode('acc'), vehicle: helper.getNode('veh'), command: helper.getNode('cmd') };
+}
+const loginCount = (fetchImpl) => fetchImpl.calls.filter((call) => call.url.pathname === '/ciam/auth/login/pass').length;
+// Der Test-Helfer zeichnet die Aufrufe aller Nodes gemeinsam auf; hier zählt nur der eine.
+const callsOf = (node, method) => node[method].getCalls().filter((call) => call.thisValue === node);
+const lastStatus = (node) => callsOf(node, 'status').at(-1)?.args[0];
+
+test('die Verbindung übersteht einen vollständigen Deploy, und der Flow bekommt den bekannten Stand', async (t) => {
+  const { server, messages, account } = await setup(t, { flow: baseFlow() });
+  await connected(server);
+  server.connections[0].send(fullUpdate());
+  await waitFor(() => messages.length === 1, { label: 'erste Nachricht' });
+
+  // Der Name des Kontos hat mit der Verbindung nichts zu tun.
+  const [accountConfig, ...others] = baseFlow();
+  const after = await deploy([{ ...accountConfig, name: 'Umbenannt' }, ...others]);
+
+  assert.notEqual(after.account, account);
+  assert.equal(after.account.client, account.client);
+  assert.equal(after.account.connection.state, 'connected');
+  await waitFor(() => after.messages.length === 1, { label: 'bekannter Stand nach dem Deploy' });
+  assert.equal(after.messages[0].payload.soc, 78);
+  assert.ok(after.messages[0].changed.includes('soc'));
+  assert.deepEqual(lastStatus(after.vehicle), { fill: 'green', shape: 'dot', text: '78 % · 267 km' });
+
+  // Ein Update kommt einmal an, nur beim neuen Node, und meldet nur die echte Änderung.
+  server.connections[0].send(statusUpdate(VIN, { soc: { value: 79, metadata: meta } }));
+  await waitFor(() => after.messages.length === 2, { label: 'Update nach dem Deploy' });
+  await pause(50);
+  assert.deepEqual(after.messages[1].changed, ['soc']);
+  assert.equal(after.messages.length, 2);
+  assert.equal(messages.length, 1);
+  assert.equal(server.handshakes.length, 1);
+});
+
+test('auch mehrere Deploys hintereinander brauchen nur eine Verbindung und eine Anmeldung', async (t) => {
+  const credentials = { acc: { email: 'user@example.com', password: 'geheim' } };
+  const { server, fetchImpl } = await setup(t, { flow: baseFlow(), token: null, credentials });
+  await connected(server);
+
+  for (let i = 0; i < 5; i += 1) await deploy(baseFlow(), credentials);
+  await pause(50);
+
+  assert.equal(server.handshakes.length, 1);
+  assert.equal(server.wss.clients.size, 1);
+  assert.equal(loginCount(fetchImpl), 1);
+});
+
+test('im Modus "nur auf Anfrage" sendet der Node auch nach einem Deploy nichts von sich aus', async (t) => {
+  const flow = baseFlow({ output: 'request' });
+  const { server, account } = await setup(t, { flow });
+  await connected(server);
+  server.connections[0].send(fullUpdate());
+  await waitFor(() => account.client.vehicles.has(VIN), { label: 'Fahrzeugzustand' });
+
+  const after = await deploy(flow);
+  await pause(50);
+  assert.equal(after.messages.length, 0);
+
+  after.vehicle.receive({ payload: true });
+  await waitFor(() => after.messages.length === 1, { label: 'Antwort auf die Anfrage' });
+  assert.equal(after.messages[0].payload.soc, 78);
+});
+
+for (const [label, change, credentials] of [
+  ['die Pause', { reconnectDelay: 90 }, { email: 'user@example.com', password: 'geheim' }],
+  ['die Zeitzone', { timeZone: 'Europe/London' }, { email: 'user@example.com', password: 'geheim' }],
+  ['das Passwort', {}, { email: 'user@example.com', password: 'neu' }],
+  ['die E-Mail', {}, { email: 'andere@example.com', password: 'geheim' }],
+]) {
+  test(`ändert sich ${label}, beginnt nach dem Deploy eine neue Verbindung`, async (t) => {
+    const open = [];
+    let server;
+    const context = await setup(t, {
+      flow: baseFlow(),
+      credentials: { acc: { email: 'user@example.com', password: 'geheim' } },
+      onUpgrade: () => {
+        open.push(server?.wss.clients.size ?? 0);
+        return true;
+      },
+    });
+    server = context.server;
+    await connected(server);
+    server.connections[0].send(fullUpdate());
+    await waitFor(() => context.messages.length === 1, { label: 'erste Nachricht' });
+
+    const [accountConfig, ...others] = baseFlow();
+    const after = await deploy([{ ...accountConfig, ...change }, ...others], { acc: credentials });
+    await waitFor(() => after.account.connection.state === 'connected', { label: 'neue Verbindung' });
+
+    assert.notEqual(after.account.client, context.account.client);
+    assert.equal(server.handshakes.length, 2);
+    // Die alte Verbindung war geschlossen, bevor die neue begann.
+    assert.equal(open[1], 0);
+    // Daten der alten Verbindung erscheinen nicht unter dem geänderten Konto.
+    assert.equal(after.messages.length, 0);
+    assert.equal(server.wss.clients.size, 1);
+  });
+}
+
+test('nach abgelehnten Zugangsdaten versucht es ein Deploy erneut', async (t) => {
+  const credentials = { acc: { email: 'user@example.com', password: 'geheim' } };
+  let rejected = true;
+  const { server, fetchImpl, account } = await setup(t, {
+    flow: baseFlow(),
+    token: null,
+    credentials,
+    loginRoutes: {
+      'POST /ciam/auth/login/pass': () =>
+        rejected
+          ? { status: 401, body: { error: 'invalid_credentials' } }
+          : { status: 200, body: { result: 'RESUME2OIDCP', token: 'pre-login-token' } },
+    },
+  });
+  await waitFor(() => account.connection.state === 'auth-required', { label: 'Anmeldung abgelehnt' });
+
+  rejected = false;
+  const after = await deploy(baseFlow(), credentials);
+  await waitFor(() => after.account.connection.state === 'connected', { label: 'verbunden nach dem Deploy' });
+
+  assert.equal(loginCount(fetchImpl), 2);
+  assert.equal(server.handshakes.length, 1);
+});
+
+test('nach einem Verbindungsfehler versucht es ein Deploy sofort erneut', async (t) => {
+  let available = false;
+  const { server, account } = await setup(t, { flow: baseFlow(), onUpgrade: () => (available ? true : 503) });
+  await waitFor(() => account.connection.error, { label: 'Verbindungsfehler' });
+
+  available = true;
+  const after = await deploy(baseFlow());
+  await waitFor(() => after.account.connection.state === 'connected', { label: 'verbunden nach dem Deploy' });
+  assert.notEqual(after.account.client, account.client);
+  assert.equal(server.wss.clients.size, 1);
+});
+
+test('die Pause nach einer Sperre läuft über einen Deploy weiter', async (t) => {
+  // Ohne Zugangsdaten folgt nach vier abgelehnten Versuchen die lange Pause.
+  const { server, account } = await setup(t, { flow: baseFlow(), onUpgrade: () => 429 });
+  await waitFor(() => account.connection.nextAttemptAt - Date.now() > 3_600_000, { label: 'lange Pause' });
+  const { nextAttemptAt } = account.connection;
+  const attempts = server.handshakes.length;
+
+  const after = await deploy(baseFlow());
+  await pause(80);
+
+  assert.equal(server.handshakes.length, attempts);
+  assert.equal(after.account.connection.state, 'blocked');
+  assert.equal(after.account.connection.nextAttemptAt, nextAttemptAt);
+  assert.equal(lastStatus(after.vehicle).fill, 'red');
+});
+
+test('wurde bei einer Sperre auch die Anmeldung abgelehnt, versucht es ein Deploy erneut', async (t) => {
+  const credentials = { acc: { email: 'user@example.com', password: 'geheim' } };
+  let blocked = true;
+  const { server, account } = await setup(t, {
+    flow: baseFlow(),
+    credentials,
+    tokenExtra: { user: sha256('user@example.com') },
+    onUpgrade: () => (blocked ? 429 : true),
+    loginRoutes: { 'POST /ciam/auth/login/pass': () => ({ status: 401, body: { error: 'invalid_credentials' } }) },
+  });
+  await waitFor(() => account.connection.state === 'blocked' && account.client.auth.loginRejected, { label: 'gesperrt und abgelehnt' });
+
+  blocked = false;
+  const after = await deploy(baseFlow(), credentials);
+  await waitFor(() => after.account.connection.state === 'connected', { label: 'verbunden nach dem Deploy' });
+  assert.notEqual(after.account.client, account.client);
+  assert.equal(server.wss.clients.size, 1);
+});
+
+test('werden die Flows angehalten oder Node-RED beendet, endet die Verbindung sofort', async (t) => {
+  const { server, account } = await setup(t, { flow: baseFlow() });
+  await connected(server);
+
+  await helper._redNodes.stopFlows();
+
+  await waitFor(() => server.wss.clients.size === 0, { label: 'Verbindung getrennt' });
+  assert.equal(account.connection.state, 'stopped');
+});
+
+test('verschwinden mit einem Deploy alle Fahrzeug-Nodes, endet die weitergeführte Verbindung', async (t) => {
+  accountNode.setUnusedDisconnectDelay(60);
+  const { server } = await setup(t, { flow: baseFlow() });
+  await connected(server);
+
+  const [accountConfig, , out] = baseFlow();
+  const after = await deploy([accountConfig, out]);
+  assert.equal(after.account.connection.state, 'connected');
+
+  await waitFor(() => server.wss.clients.size === 0, { label: 'Verbindung getrennt' });
+  assert.equal(after.account.connection.state, 'stopped');
+});
+
+test('kommt nach dem Schließen kein neuer Konto-Node, endet die wartende Verbindung', async (t) => {
+  accountNode.setUnusedDisconnectDelay(60);
+  const { server, account } = await setup(t, { flow: baseFlow() });
+  await connected(server);
+
+  await account.close(false);
+  assert.equal(server.wss.clients.size, 1);
+
+  await waitFor(() => server.wss.clients.size === 0, { label: 'Verbindung getrennt' });
+  assert.ok(fs.existsSync(tokenFile('acc')));
+});
+
+test('wird das Konto mit einem Deploy gelöscht, endet die Verbindung, und seine Dateien verschwinden', async (t) => {
+  const { server } = await setup(t, { flow: baseFlow() });
+  await connected(server);
+
+  await deploy([{ id: 'out', type: 'helper' }]);
+
+  await waitFor(() => server.wss.clients.size === 0, { label: 'Verbindung getrennt' });
+  assert.ok(!fs.existsSync(tokenFile('acc')));
+});
+
+test('ein Befehl, dessen Node ein Deploy ersetzt, meldet sich nicht mehr beim Nachfolger', async (t) => {
+  const flow = commandFlow({ command: 'lock' });
+  // Der Server bestätigt den Befehl nur als eingereiht, nie als erledigt.
+  const { server, command, commandRequests } = await setup(t, { flow, commandAnswer: () => ({ states: ['ENQUEUED'] }) });
+  await connected(server);
+  command.receive({ payload: true });
+  await waitFor(() => commandRequests.length === 1, { label: 'Befehl am Server' });
+
+  const after = await deploy(flow);
+  const { errors } = watch(after.command);
+
+  // Der Befehl läuft auf der weitergeführten Verbindung noch, ein zweiter wird abgelehnt.
+  after.command.receive({ payload: true });
+  await waitFor(() => errors.length === 1, { label: 'zweiter Befehl abgelehnt' });
+  assert.equal(errors[0].code, 'BUSY');
+
+  // Nach dem Ablauf der Wartezeit meldet der geschlossene Node weder Status noch Fehler.
+  await pause(FAST_COMMANDS.timeoutMs + 50);
+  assert.deepEqual(lastStatus(command), {});
+  assert.equal(callsOf(command, 'error').length, 0);
+  assert.equal(after.messages.length, 0);
+  assert.equal(server.handshakes.length, 1);
+
+  // Danach nimmt die Verbindung wieder Befehle an.
+  after.command.receive({ payload: true });
+  await waitFor(() => commandRequests.length === 2, { label: 'neuer Befehl am Server' });
+});

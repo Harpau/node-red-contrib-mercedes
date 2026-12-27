@@ -9,8 +9,10 @@ const VEHICLE_MAX_AGE_MS = 5 * 60_000;
 const MIN_RECONNECT_SECONDS = 30;
 const DEFAULT_RECONNECT_SECONDS = 60;
 // Ohne Fahrzeug- und Befehls-Nodes wird die Verbindung erst nach dieser Zeit beendet. Ein
-// Deploy schließt geänderte Nodes und legt sie neu an; dabei soll sie bestehen bleiben.
+// Deploy schließt Nodes und legt sie neu an; dabei soll sie bestehen bleiben.
 const UNUSED_DISCONNECT_MS = 30_000;
+// In diesen Zuständen führt ein neu angelegter Konto-Node die Verbindung seines Vorgängers weiter.
+const REUSABLE_STATES = new Set(['connected', 'connecting', 'waiting']);
 // IDs, die Node-RED vergibt, bestehen nur aus diesen Zeichen.
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
@@ -36,34 +38,22 @@ function isValidTimeZone(timeZone) {
 }
 
 module.exports = function (RED) {
-  /**
-   * Konfigurations-Node für ein Mercedes-Benz-Konto. Hält eine gemeinsame
-   * Verbindung für alle Fahrzeug-Nodes, die ihn verwenden.
-   */
-  function AccountNode(config) {
-    RED.nodes.createNode(this, config);
-    const node = this;
+  /** Verbindungen geschlossener Konto-Nodes, die auf ihren Nachfolger warten; Schlüssel ist die Node-ID. */
+  const parked = new Map();
 
-    node.region = REGIONS.includes(config.region) ? config.region : 'Europe';
-    const email = (node.credentials?.email || '').trim();
-    const password = node.credentials?.password || '';
+  /**
+   * Verbindung zu einem Konto mit allem, was zu ihr gehört. Sie ist vom Konto-Node getrennt,
+   * weil sie ihn überlebt: Ein Deploy schließt den Node und legt ihn neu an, und der neue
+   * übernimmt die Verbindung, wenn sich das Konto nicht geändert hat.
+   */
+  function createSession({ id, region, email, password, timeZone, reconnectSeconds }, fingerprint) {
     const hasCredentials = Boolean(email && password);
     const userHash = email ? sha256(email.toLowerCase()) : null;
 
-    let timeZone = (config.timeZone || '').trim() || undefined;
-    if (timeZone && !isValidTimeZone(timeZone)) {
-      node.warn(RED._('mercedes-account.errors.invalid-timezone', { timeZone }));
-      timeZone = undefined;
-    }
-    const reconnectSeconds = Math.max(
-      MIN_RECONNECT_SECONDS,
-      Number(config.reconnectDelay) || DEFAULT_RECONNECT_SECONDS,
-    );
-
     // Das Token liegt im Benutzerverzeichnis von Node-RED, damit nicht jeder
-    // Neustart und jedes Deploy eine neue Anmeldung bei Mercedes auslöst.
+    // Neustart eine neue Anmeldung bei Mercedes auslöst.
     const directory = path.join(RED.settings.userDir || process.cwd(), 'mercedes');
-    const fileName = fileNameFor(node.id);
+    const fileName = fileNameFor(id);
     const file = new FileTokenStore(path.join(directory, `${fileName}.json`));
     const tokenStore = {
       async load() {
@@ -72,16 +62,28 @@ module.exports = function (RED) {
         // Ein Token gehört zu einem Konto und einer Region. Wurde eines davon
         // geändert, bleibt nur die Geräte-ID erhalten.
         const otherUser = userHash && stored.user && stored.user !== userHash;
-        if (otherUser || stored.region !== node.region) return { deviceGuid: stored.deviceGuid };
+        if (otherUser || stored.region !== region) return { deviceGuid: stored.deviceGuid };
         return stored;
       },
       save: (data) => file.save({ ...data, user: userHash }),
     };
 
+    const session = {
+      fingerprint,
+      /** Konto-Node, dem die Verbindung gerade gehört; über ihn laufen die Meldungen im Protokoll. */
+      node: null,
+      subscribers: new Set(),
+      /**
+       * Verbindungszustand für die Statusanzeige der Nodes. `error` nennt den Grund, aus dem
+       * der letzte Verbindungsversuch gescheitert ist.
+       */
+      connection: { state: 'stopped', error: null, nextAttemptAt: null },
+    };
+
     const logger = {
-      debug: (message) => node.debug(message),
-      info: (message) => node.log(message),
-      warn: (message) => node.warn(message),
+      debug: (message) => session.node.debug(message),
+      info: (message) => session.node.log(message),
+      warn: (message) => session.node.warn(message),
     };
 
     // Fahrzeugliste und Fähigkeiten der Fahrzeuge ändern sich selten. Ihr letzter Stand
@@ -93,15 +95,15 @@ module.exports = function (RED) {
         // Wie das Token gehört der Stand zu einem Konto und einer Region.
         async load() {
           const stored = await knownFile.load();
-          return stored && stored.user === userHash && stored.region === node.region ? stored : null;
+          return stored && stored.user === userHash && stored.region === region ? stored : null;
         },
-        save: (data) => knownFile.save({ ...data, user: userHash, region: node.region }),
+        save: (data) => knownFile.save({ ...data, user: userHash, region }),
       },
       logger,
     });
 
-    node.client = createClient({
-      region: node.region,
+    const client = createClient({
+      region,
       tokenStore,
       credentials: hasCredentials ? async () => ({ email, password }) : null,
       timeZone,
@@ -110,55 +112,153 @@ module.exports = function (RED) {
       socket: { reconnectDelayMs: reconnectSeconds * 1000 },
     });
 
-    /**
-     * Verbindungszustand für die Statusanzeige der Nodes. `error` nennt den Grund, aus dem
-     * der letzte Verbindungsversuch gescheitert ist.
-     */
-    node.connection = { state: 'stopped', error: null, nextAttemptAt: null };
-    const subscribers = new Set();
-    let unusedTimer = null;
-    let closed = false;
     const notify = (method, argument) => {
-      for (const subscriber of subscribers) {
+      for (const subscriber of session.subscribers) {
         try {
           subscriber[method]?.(argument);
         } catch (error) {
-          node.error(error);
+          session.node.error(error);
         }
       }
     };
 
     let lastLogged = null;
-    node.client.on('state', (state, info) => {
-      node.connection = {
+    client.on('state', (state, info) => {
+      session.connection = {
         state,
         // Der Fehler bleibt stehen, bis wieder eine Verbindung besteht oder sie beendet wird.
-        error: state === 'connected' || state === 'stopped' ? null : node.connection.error,
+        error: state === 'connected' || state === 'stopped' ? null : session.connection.error,
         nextAttemptAt: info?.nextAttemptAt ?? null,
       };
       if (state === 'connected') lastLogged = null;
-      notify('connection', node.connection);
+      notify('connection', session.connection);
     });
-    node.client.on('error', (error) => {
+    client.on('error', (error) => {
       let message = error.message;
-      if (error instanceof AuthError && !hasCredentials && !node.client.auth.hasToken) {
+      if (error instanceof AuthError && !hasCredentials && !client.auth.hasToken) {
         message = RED._('mercedes-account.errors.no-credentials');
       }
       // Bei bestehender Verbindung ist noch nichts ausgefallen: Entweder läuft sie weiter,
       // oder sie wird neu aufgebaut. Erst wenn das scheitert, gilt sie als gestört.
-      if (node.connection.state !== 'connected') node.connection = { ...node.connection, error: message };
+      if (session.connection.state !== 'connected') session.connection = { ...session.connection, error: message };
       // Dieselbe Meldung nur einmal protokollieren, solange sie sich wiederholt.
       if (message !== lastLogged) {
         lastLogged = message;
-        if (error instanceof AuthError) node.error(message);
-        else node.warn(message);
+        if (error instanceof AuthError) session.node.error(message);
+        else session.node.warn(message);
       }
-      notify('connection', node.connection);
+      notify('connection', session.connection);
     });
-    node.client.on('blocked', ({ relogin }) => {
-      node.warn(RED._('mercedes-account.errors.blocked', { relogin }));
+    client.on('blocked', ({ relogin }) => {
+      session.node.warn(RED._('mercedes-account.errors.blocked', { relogin }));
     });
-    node.client.on('vehicle', (event) => notify('vehicle', event));
+    client.on('vehicle', (event) => notify('vehicle', event));
+
+    session.client = client;
+    session.lastKnown = lastKnown;
+    session.disconnect = () => client.disconnect().catch((error) => session.node.warn(error.message));
+    // Wird der Konto-Node gelöscht, verschwinden auch sein Token und der gemerkte Stand.
+    session.clearFiles = () => Promise.all([file.clear(), knownFile.clear()]);
+    return session;
+  }
+
+  /**
+   * Ob ein neuer Konto-Node die Verbindung weiterführen darf. Nach einem Fehler oder einer
+   * abgelehnten Anmeldung soll ein Deploy es wie bisher sofort neu versuchen. Eine Sperre
+   * (HTTP 429) läuft dagegen weiter, denn neue Verbindungsversuche würden sie verlängern.
+   */
+  function canContinue({ connection, client }) {
+    if (client.auth.loginRejected) return false;
+    if (connection.state === 'blocked') return true;
+    return REUSABLE_STATES.has(connection.state) && !connection.error;
+  }
+
+  /** Hält die Verbindung eines geschlossenen Konto-Nodes offen, bis sein Nachfolger sie abholt. */
+  function park(id, session) {
+    const release = () => {
+      clearTimeout(timer);
+      RED.events.off('runtime-event', onRuntimeEvent);
+      parked.delete(id);
+    };
+    const end = () => {
+      release();
+      session.disconnect();
+    };
+    // Beim Beenden von Node-RED und beim Anhalten der Flows kommt kein Nachfolger. Dasselbe
+    // Ereignis meldet jeden Deploy, dann aber mit `deploy: true`.
+    const onRuntimeEvent = (event) => {
+      if (event?.id === 'runtime-state' && event.payload?.state === 'stop' && !event.payload.deploy) end();
+    };
+    const timer = setTimeout(end, unusedDisconnectMs);
+    // Der Timer allein soll Node-RED nicht am Beenden hindern.
+    timer.unref();
+    RED.events.on('runtime-event', onRuntimeEvent);
+    parked.set(id, { session, release });
+  }
+
+  /** Holt eine wartende Verbindung ab. @returns die Verbindung oder null */
+  function unpark(id) {
+    const entry = parked.get(id);
+    if (!entry) return null;
+    entry.release();
+    return entry.session;
+  }
+
+  /**
+   * Konfigurations-Node für ein Mercedes-Benz-Konto. Hält eine gemeinsame
+   * Verbindung für alle Fahrzeug-Nodes, die ihn verwenden.
+   */
+  function AccountNode(config) {
+    RED.nodes.createNode(this, config);
+    const node = this;
+
+    node.region = REGIONS.includes(config.region) ? config.region : 'Europe';
+    const email = (node.credentials?.email || '').trim();
+    const password = node.credentials?.password || '';
+
+    let timeZone = (config.timeZone || '').trim() || undefined;
+    if (timeZone && !isValidTimeZone(timeZone)) {
+      node.warn(RED._('mercedes-account.errors.invalid-timezone', { timeZone }));
+      timeZone = undefined;
+    }
+    const reconnectSeconds = Math.max(
+      MIN_RECONNECT_SECONDS,
+      Number(config.reconnectDelay) || DEFAULT_RECONNECT_SECONDS,
+    );
+
+    // Alles, was die Verbindung ausmacht. Der Name des Nodes gehört nicht dazu.
+    const settings = { id: node.id, region: node.region, email, password, timeZone, reconnectSeconds };
+    const fingerprint = sha256(JSON.stringify(settings));
+
+    let session = unpark(node.id);
+    // Eine Verbindung, die sich nicht weiterführen lässt, endet, bevor die neue beginnt.
+    let previousEnded = null;
+    if (session && !(session.fingerprint === fingerprint && canContinue(session))) {
+      previousEnded = session.disconnect();
+      session = null;
+    }
+    const continued = session !== null;
+    session ??= createSession(settings, fingerprint);
+
+    const subscribers = new Set();
+    session.node = node;
+    session.subscribers = subscribers;
+    node.client = session.client;
+    Object.defineProperty(node, 'connection', { enumerable: true, get: () => session.connection });
+
+    let closed = false;
+    let unusedTimer = null;
+    const disconnectIfUnused = () => {
+      clearTimeout(unusedTimer);
+      unusedTimer = setTimeout(session.disconnect, unusedDisconnectMs);
+      unusedTimer.unref();
+    };
+    // Kommt nach einem Deploy kein Fahrzeug- oder Befehls-Node mehr hinzu, endet die Verbindung.
+    if (continued) disconnectIfUnused();
+
+    const connect = () => {
+      if (!closed && subscribers.size > 0) session.client.connect();
+    };
 
     /**
      * Meldet einen Fahrzeug-Node an. `listener.vehicle(event)` erhält jedes
@@ -170,17 +270,12 @@ module.exports = function (RED) {
     node.subscribe = (listener) => {
       clearTimeout(unusedTimer);
       subscribers.add(listener);
-      if (subscribers.size === 1) node.client.connect();
-      listener.connection?.(node.connection);
+      if (previousEnded) previousEnded.then(connect);
+      else connect();
+      listener.connection?.(session.connection);
       return () => {
         subscribers.delete(listener);
-        if (subscribers.size > 0 || closed) return;
-        clearTimeout(unusedTimer);
-        unusedTimer = setTimeout(() => {
-          node.client.disconnect().catch((error) => node.warn(error.message));
-        }, unusedDisconnectMs);
-        // Der Timer allein soll Node-RED nicht am Beenden hindern.
-        unusedTimer.unref();
+        if (subscribers.size === 0 && !closed) disconnectIfUnused();
       };
     };
 
@@ -189,9 +284,9 @@ module.exports = function (RED) {
      * VIN. Antwortet Mercedes vorübergehend nicht, gilt die zuletzt bekannte Liste.
      */
     node.getVehicles = async () => {
-      const { value } = await lastKnown.get(
+      const { value } = await session.lastKnown.get(
         'vehicles',
-        async () => (await node.client.getVehicles()).map(({ vin, model, licensePlate }) => ({ vin, model, licensePlate })),
+        async () => (await session.client.getVehicles()).map(({ vin, model, licensePlate }) => ({ vin, model, licensePlate })),
         { maxAgeMs: VEHICLE_MAX_AGE_MS, label: 'die Fahrzeugliste' },
       );
       return value;
@@ -201,10 +296,14 @@ module.exports = function (RED) {
       closed = true;
       clearTimeout(unusedTimer);
       subscribers.clear();
-      Promise.resolve()
-        .then(() => node.client.disconnect())
-        // Wird der Node gelöscht, verschwinden auch sein Token und der gemerkte Stand.
-        .then(() => (removed ? Promise.all([file.clear(), knownFile.clear()]) : undefined))
+      if (!removed && canContinue(session)) {
+        park(node.id, session);
+        done();
+        return;
+      }
+      session
+        .disconnect()
+        .then(() => (removed ? session.clearFiles() : undefined))
         .catch((error) => node.warn(error.message))
         .then(() => done());
     });

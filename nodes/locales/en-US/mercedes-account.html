@@ -14,7 +14,8 @@
     <h3>Details</h3>
     <p>The node uses the interface of the Mercedes-Benz app. It is unofficial and undocumented, can change at any time, and Mercedes-Benz may block accounts that use it.</p>
     <p>Accounts with two-factor authentication do not work. A separate Mercedes me account without 2FA that is invited to the vehicle is recommended.</p>
-    <p>The access token is kept in the folder <code>mercedes</code> inside the Node-RED user directory, so that a restart or deploy does not trigger a new sign-in. It is deleted together with the node.</p>
-    <p>Mercedes rejects connections with HTTP 429 once a session has connected in 18 different hours (UTC). The node then signs in again, which lifts the block in Europe. If the block persists, it pauses for about six hours.</p>
+    <p>The access token is kept in the folder <code>mercedes</code> inside the Node-RED user directory, so that a restart does not trigger a new sign-in. It is deleted together with the node.</p>
+    <p>A deploy does not interrupt the connection. The node reconnects if the region, credentials, time zone or pause have changed, after a connection error and after a rejected sign-in.</p>
+    <p>Mercedes rejects connections with HTTP 429 once a session has connected in 18 different hours (UTC). The node then signs in again, which lifts the block in Europe. If the block persists, it pauses for about six hours. A deploy does not shorten this pause, so that new attempts do not prolong the block; a restart of Node-RED tries again immediately.</p>
     <p>If Mercedes rejects the credentials, the node does not try them again until the next deploy, because repeated failed sign-ins could lock the account.</p>
 </script>

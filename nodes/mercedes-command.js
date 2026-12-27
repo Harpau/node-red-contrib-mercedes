@@ -46,6 +46,7 @@ module.exports = function (RED) {
     }
 
     let running = 0;
+    let closed = false;
     // true, solange der Status eine Störung der Verbindung zeigt und nicht einen Befehl
     let showsConnection = false;
     // Befehle brauchen die Live-Verbindung; das Abonnement startet sie.
@@ -130,6 +131,9 @@ module.exports = function (RED) {
         }
         const vin = await resolveVin();
         const result = await account.client.executeCommand(vin, name, buildParams(name, msg));
+        // Die Verbindung übersteht einen Deploy, dieser Node nicht. Status und Ausgänge
+        // gehören dann schon seinem Nachfolger.
+        if (closed) return;
         msg.payload = result;
         if (msg.topic === undefined) msg.topic = vin;
         node.status({
@@ -140,6 +144,7 @@ module.exports = function (RED) {
         send(msg);
         done();
       } catch (error) {
+        if (closed) return;
         node.status({ fill: 'red', shape: 'ring', text: RED._('mercedes-command.status.failed') });
         done(error);
       } finally {
@@ -148,6 +153,7 @@ module.exports = function (RED) {
     });
 
     node.on('close', () => {
+      closed = true;
       unsubscribe();
       node.status({});
     });

@@ -67,6 +67,23 @@ const OUTPUT_MODES = ['change', 'update', 'request'];
 const HEALTHY_STATES = new Set(['connected', 'waiting', 'connecting']);
 
 module.exports = function (RED) {
+  // Ein gemeinsamer Listener für alle Nodes, die auf das Ende eines Deploys warten
+  const waitingForStart = new Set();
+  let listening = false;
+  function afterStart(callback) {
+    if (!listening) {
+      listening = true;
+      RED.events.once('flows:started', () => {
+        listening = false;
+        const callbacks = [...waitingForStart];
+        waitingForStart.clear();
+        for (const run of callbacks) run();
+      });
+    }
+    waitingForStart.add(callback);
+    return () => waitingForStart.delete(callback);
+  }
+
   /**
    * Gibt den Zustand eines Fahrzeugs aus: bei Änderungen, bei jedem Update
    * oder auf Anfrage durch eine eingehende Nachricht.
@@ -91,19 +108,18 @@ module.exports = function (RED) {
     const getEv = (eventVin) => account.client.getEvState(eventVin, { position: withPosition });
 
     /**
-     * Zuletzt gemeldetes Fahrzeug, von dem das Konto schon Daten hat. Werden nur geänderte
-     * Nodes übernommen, läuft die Verbindung weiter, und dieser Node beginnt nicht bei null.
+     * Fahrzeuge, von denen das Konto schon Daten hat, das zuletzt gemeldete zuerst. Die
+     * Verbindung übersteht einen Deploy, deshalb beginnt dieser Node nicht bei null.
      */
-    function knownEv() {
-      const [newest] = [...account.client.vehicles.values()]
+    const knownStates = () =>
+      [...account.client.vehicles.values()]
         .filter((state) => matches(state.vin) && state.lastUpdate !== null)
         .sort((a, b) => b.lastUpdate - a.lastUpdate);
-      return newest ? getEv(newest.vin) : null;
-    }
 
     const lastSent = new Map();
     let connection = account.connection;
-    let latest = knownEv();
+    const [newest] = knownStates();
+    let latest = newest ? getEv(newest.vin) : null;
     let shownStatus = '';
 
     function describe(ev) {
@@ -148,6 +164,18 @@ module.exports = function (RED) {
       return msg;
     }
 
+    /** Gibt den Stand eines Fahrzeugs aus, im Modus "bei Änderung" nur, wenn sich ein Wert geändert hat. */
+    function publish(eventVin, ev, state) {
+      if (mode === 'request') return;
+      const previous = lastSent.get(eventVin);
+      const changed = COMPARED_FIELDS.filter((field) =>
+        previous ? !sameField(previous[field], ev[field]) : ev[field] !== undefined,
+      );
+      if (mode === 'change' && changed.length === 0) return;
+      lastSent.set(eventVin, ev);
+      node.send(fill({ changed }, ev, state));
+    }
+
     const unsubscribe = account.subscribe({
       connection(info) {
         connection = info;
@@ -158,16 +186,17 @@ module.exports = function (RED) {
         const ev = withPosition ? getEv(eventVin) : summary;
         latest = ev;
         updateStatus();
-        if (mode === 'request') return;
-
-        const previous = lastSent.get(eventVin);
-        const changed = COMPARED_FIELDS.filter((field) =>
-          previous ? !sameField(previous[field], ev[field]) : ev[field] !== undefined,
-        );
-        if (mode === 'change' && changed.length === 0) return;
-        lastSent.set(eventVin, ev);
-        node.send(fill({ changed }, ev, state));
+        publish(eventVin, ev, state);
       },
+    });
+
+    // Auf einer weitergeführten Verbindung sendet Mercedes keinen vollständigen Stand mehr. Der
+    // Flow bekommt ihn deshalb nach dem Deploy von hier, sobald alle Nodes gestartet sind.
+    const cancelStart = afterStart(() => {
+      if (connection.error || !HEALTHY_STATES.has(connection.state)) return;
+      for (const state of knownStates()) {
+        if (!lastSent.has(state.vin)) publish(state.vin, getEv(state.vin), state);
+      }
     });
 
     node.on('input', (msg, send, done) => {
@@ -186,6 +215,7 @@ module.exports = function (RED) {
     });
 
     node.on('close', () => {
+      cancelStart();
       unsubscribe();
       node.status({});
     });

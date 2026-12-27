@@ -82,7 +82,7 @@
     </dl>
     <h3>Details</h3>
     <p>With the VIN left empty, the node handles all vehicles of the account and sends one message per vehicle. The search button loads the vehicles of a deployed account.</p>
-    <p><b>Output</b> controls when the node sends by itself: when one of the values changes (time stamps and the remaining minutes do not count), on every update from the vehicle, or never. A request by an incoming message works in every mode. If no data has arrived yet, the request ends with an error that a Catch node can handle.</p>
+    <p><b>Output</b> controls when the node sends by itself: when one of the values changes (time stamps and the remaining minutes do not count), on every update from the vehicle, or never. After a deploy it sends the known state once, even if nothing has changed, except in the mode “only on request”. A request by an incoming message works in every mode. If no data has arrived yet, the request ends with an error that a Catch node can handle.</p>
     <p>The position is part of the output, including <code>msg.attributes</code>, only if it is enabled in the node. Every change of position then triggers a message as well.</p>
     <p>The node status shows state of charge and range, plus the charging power while charging. If the connection cannot be established, it shows “connection error” until the connection is back; the log states the reason.</p>
 </script>

@@ -14,7 +14,8 @@
     <h3>Details</h3>
     <p>Der Node nutzt die Schnittstelle der Mercedes-Benz-App. Sie ist inoffiziell und nicht dokumentiert, kann sich jederzeit ändern, und Mercedes-Benz kann Konten sperren, die sie verwenden.</p>
     <p>Konten mit Zwei-Faktor-Anmeldung funktionieren nicht. Empfohlen ist ein eigenes Mercedes-me-Konto ohne 2FA, das zum Fahrzeug eingeladen ist.</p>
-    <p>Das Zugangstoken liegt im Ordner <code>mercedes</code> im Benutzerverzeichnis von Node-RED, damit ein Neustart oder Deploy keine neue Anmeldung auslöst. Es wird zusammen mit dem Node gelöscht.</p>
-    <p>Mercedes lehnt Verbindungen mit HTTP 429 ab, sobald eine Sitzung in 18 verschiedenen Stunden (UTC) Verbindungen aufgebaut hat. Der Node meldet sich dann neu an, was die Sperre in Europa aufhebt. Bleibt sie bestehen, pausiert er etwa sechs Stunden.</p>
+    <p>Das Zugangstoken liegt im Ordner <code>mercedes</code> im Benutzerverzeichnis von Node-RED, damit ein Neustart keine neue Anmeldung auslöst. Es wird zusammen mit dem Node gelöscht.</p>
+    <p>Ein Deploy unterbricht die Verbindung nicht. Neu verbunden wird, wenn sich Region, Zugangsdaten, Zeitzone oder Pause geändert haben, nach einem Verbindungsfehler und nach einer abgelehnten Anmeldung.</p>
+    <p>Mercedes lehnt Verbindungen mit HTTP 429 ab, sobald eine Sitzung in 18 verschiedenen Stunden (UTC) Verbindungen aufgebaut hat. Der Node meldet sich dann neu an, was die Sperre in Europa aufhebt. Bleibt sie bestehen, pausiert er etwa sechs Stunden. Ein Deploy verkürzt diese Pause nicht, damit neue Versuche die Sperre nicht verlängern; ein Neustart von Node-RED versucht es sofort wieder.</p>
     <p>Lehnt Mercedes die Zugangsdaten ab, versucht der Node sie bis zum nächsten Deploy nicht erneut, weil wiederholte Fehlversuche das Konto sperren könnten.</p>
 </script>

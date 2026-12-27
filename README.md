@@ -52,10 +52,13 @@ Für die Entwicklung lässt sich ein lokaler Checkout einbinden:
 - **mercedes-account** (Konfigurations-Node): Region, E-Mail und Passwort des
   Mercedes-me-Kontos. Alle Fahrzeug-Nodes eines Kontos teilen sich eine Verbindung. Das
   Zugangstoken liegt unter `mercedes/` im Benutzerverzeichnis von Node-RED, damit nicht
-  jeder Neustart eine neue Anmeldung auslöst.
+  jeder Neustart eine neue Anmeldung auslöst. Ein Deploy unterbricht die Verbindung nicht,
+  solange Region, Zugangsdaten, Zeitzone und Pause gleich bleiben.
 - **mercedes fahrzeug**: gibt den Fahrzeugzustand als `msg.payload` aus, wahlweise bei
   jeder Änderung eines Werts, bei jedem Update des Fahrzeugs oder nur auf Anfrage durch
   eine eingehende Nachricht. Ohne VIN verarbeitet der Node alle Fahrzeuge des Kontos.
+  Nach einem Deploy sendet er den bekannten Stand einmal von sich aus, außer im Modus
+  „nur auf Anfrage".
   Der Status unter dem Node zeigt Ladestand und Reichweite oder, dass die Verbindung
   ausgefallen ist. Der Standort des Fahrzeugs gehört nur dann zur Ausgabe, auch zu
   `msg.attributes`, wenn er im Node eingeschaltet ist.
@@ -158,8 +161,13 @@ selbst neu an; das ist für `listen` nützlich, falls Mercedes die Verbindung sp
   Bleibt einer bis zum nächsten unbeantwortet, baut sie die Verbindung neu auf. Das setzt
   voraus, dass der Server zuvor schon einen Ping beantwortet hat; ob Mercedes das tut, ist
   nicht erprobt.
-- In Node-RED endet die Verbindung eines Kontos 30 Sekunden, nachdem sein letzter
-  Fahrzeug- oder Befehls-Node entfernt wurde.
+- In Node-RED übersteht die Verbindung einen Deploy, auch einen vollständigen: Der neu
+  angelegte Konto-Node führt sie weiter. Neu verbunden wird, wenn sich Region,
+  Zugangsdaten, Zeitzone oder Pause geändert haben, nach einem Verbindungsfehler und nach
+  einer abgelehnten Anmeldung. Eine Sperre (HTTP 429) und ihre Pause laufen über einen
+  Deploy weiter; erst ein Neustart von Node-RED versucht es vorher wieder.
+- Sie endet, wenn Node-RED beendet wird oder die Flows angehalten werden, und 30 Sekunden
+  nachdem der letzte Fahrzeug- oder Befehls-Node des Kontos entfernt wurde.
 - Mercedes lehnt Verbindungen mit HTTP 429 ab, sobald eine Sitzung in 18 verschiedenen
   Stunden (UTC) Verbindungen aufgebaut hat. Mit hinterlegten Zugangsdaten meldet sich die
   Bibliothek dann neu an, was die Sperre in Europa aufhebt. Bleibt die Sperre bestehen
