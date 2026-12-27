@@ -263,6 +263,53 @@ test('Ladegrenze setzen: nutzt charging_configure, wenn das Fahrzeug es anbietet
   assert.deepEqual(requests[0].charging_configure, { max_soc: { value: 80 } });
 });
 
+test('Ladegrenze setzen: ein genanntes Programm geht auch mit charging_configure nicht verloren', async (t) => {
+  const { client, requests } = await setup(t, {
+    commandCapabilities: capabilities({ CHARGING_CONFIGURE: { isAvailable: true } }),
+  });
+
+  await client.executeCommand(VIN, 'maxSoc', { value: 80, program: 'WORK' });
+
+  assert.equal(requests[0].command, 'charge_program_configure');
+  assert.deepEqual(requests[0].charge_program_configure, {
+    charge_program: 'WORK_CHARGE_PROGRAM',
+    max_soc: { value: 80 },
+  });
+  await rejectsWith(client.executeCommand(VIN, 'maxSoc', { value: 80, program: 'gibtEsNicht' }), 'INVALID');
+  assert.equal(requests.length, 1);
+});
+
+test('Ladegrenze setzen: kann das Fahrzeug sie nicht je Programm setzen, wird das gemeldet', async (t) => {
+  const { client, requests } = await setup(t, {
+    commandCapabilities: capabilities({
+      CHARGING_CONFIGURE: { isAvailable: true },
+      CHARGE_PROGRAM_CONFIGURE: { isAvailable: false },
+    }),
+  });
+
+  await rejectsWith(client.executeCommand(VIN, 'maxSoc', { value: 80, program: 'WORK' }), 'UNSUPPORTED', /Ladeprogramm weglassen/);
+  assert.equal(requests.length, 0);
+
+  // Ein leeres Feld zählt nicht als genanntes Programm.
+  for (const program of [undefined, null, '']) await client.executeCommand(VIN, 'maxSoc', { value: 80, program });
+  assert.deepEqual(requests.map((request) => request.command), Array(3).fill('charging_configure'));
+});
+
+test('Ladeprogramm wählen: ohne bekannten Zustand geht der Befehl nur mit Ladegrenze hinaus', async (t) => {
+  const { client, requests, sendState } = await setup(t);
+
+  await rejectsWith(client.executeCommand(VIN, 'chargeProgram', { program: 'HOME' }), 'NO_STATE', /nicht gesendet/);
+  assert.equal(requests.length, 0);
+
+  await client.executeCommand(VIN, 'chargeProgram', { program: 'HOME', maxSoc: 80 });
+  assert.deepEqual(requests[0].charge_program_configure, { charge_program: 'HOME_CHARGE_PROGRAM', max_soc: { value: 80 } });
+
+  // Meldet das Fahrzeug zwar Daten, aber keine Grenzen je Programm, gibt es nichts zu erhalten.
+  await sendState(statusUpdate({ soc: { value: 50, metadata: meta } }));
+  await client.executeCommand(VIN, 'chargeProgram', { program: 'HOME' });
+  assert.deepEqual(requests[1].charge_program_configure, { charge_program: 'HOME_CHARGE_PROGRAM' });
+});
+
 test('Ladeprogramm wählen: sendet die bisherige Grenze des Programms mit', async (t) => {
   const { client, requests, sendState } = await setup(t);
   await sendState();
@@ -635,6 +682,16 @@ test('Abfahrtszeit: Uhrzeit, Minuten und Abschalten', async (t) => {
   }
 });
 
+test('Abfahrtszeit: 0 bedeutet Mitternacht und schaltet nicht ab', async (t) => {
+  const { client, requests } = await setup(t, { commandCapabilities: extendedCapabilities() });
+
+  for (const time of [0, '0', '00:00', '0:00']) {
+    await client.executeCommand(VIN, 'departureTime', { time });
+    // Null Minuten sind der Standardwert des Felds und werden deshalb nicht übertragen.
+    assert.deepEqual(requests.at(-1).zev_precondition_configure, { departure_time_mode: 'SINGLE_DEPARTURE' }, `time: ${JSON.stringify(time)}`);
+  }
+});
+
 test('Abfahrtszeit: ungültige Zeiten werden nicht gesendet', async (t) => {
   const { client, requests } = await setup(t, { commandCapabilities: extendedCapabilities() });
 
@@ -938,4 +995,42 @@ test('eine Störung bei den Zusatzangaben lässt Head-Unit und Startart unverän
   vehicleCapabilities.status = 401;
   await client.executeCommand(VIN, 'preconditioningStart');
   assert.equal(requests[2].zev_preconditioning_start.type, 'departure');
+});
+
+test('fehlen die Zusatzangaben beim ersten Abruf, werden sie vor der nächsten Vorklimatisierung nachgeholt', async (t) => {
+  const vehicleCapabilities = switchable({ features: {}, vehicle: { headUnitType: 'NTG7' } });
+  vehicleCapabilities.status = 503;
+  const store = createMemoryStore();
+  const { client, requests, sendState, capabilityCalls } = await setup(t, { vehicleCapabilities, lastKnown: new LastKnown({ store }) });
+  await sendState();
+
+  // Andere Befehle brauchen die Zusatzangaben nicht und fragen deshalb nicht erneut ab.
+  await client.executeCommand(VIN, 'maxSoc', { value: 80 });
+  await client.executeCommand(VIN, 'maxSoc', { value: 90 });
+  assert.equal(capabilityCalls(), 1);
+
+  // Solange die Störung anhält, gilt weiter die Ausweichlösung; der Befehl geht hinaus.
+  await client.executeCommand(VIN, 'preconditioningStart');
+  assert.equal(requests.at(-1).zev_preconditioning_start.type, 'departure');
+  assert.equal(capabilityCalls(), 2);
+
+  // Danach zählt die Antwort sofort und nicht erst nach zehn Minuten.
+  vehicleCapabilities.status = 200;
+  await client.executeCommand(VIN, 'preconditioningStart');
+  await client.executeCommand(VIN, 'preconditioningStop');
+  assert.deepEqual(requests.at(-2).zev_preconditioning_start, { type: 'now' });
+  assert.deepEqual(requests.at(-1).zev_preconditioning_stop, { type: 'now' });
+  assert.equal(capabilityCalls(), 3);
+  assert.equal('extrasMissing' in store.data.entries[`capabilities:${VIN}`].value, false);
+});
+
+test('lehnt ein Fahrzeug die Zusatzangaben dauerhaft ab, wird nicht vor jedem Befehl neu abgefragt', async (t) => {
+  const { client, requests, sendState, capabilityCalls } = await setup(t, { vehicleCapabilities: null });
+  await sendState();
+
+  await client.executeCommand(VIN, 'preconditioningStart');
+  await client.executeCommand(VIN, 'preconditioningStart');
+
+  assert.equal(requests.length, 2);
+  assert.equal(capabilityCalls(), 1);
 });

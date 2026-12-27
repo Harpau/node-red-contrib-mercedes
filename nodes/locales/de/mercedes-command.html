@@ -16,14 +16,14 @@
     </dl>
     <h3>Befehle</h3>
     <dl class="message-properties">
-        <dt>maxSoc</dt><dd>Ladegrenze setzen. Wert: Prozent, oder <code>{value, program}</code>.</dd>
-        <dt>chargeProgram</dt><dd>Ladeprogramm wählen. Wert: <code>DEFAULT</code>, <code>HOME</code> oder <code>WORK</code>, oder <code>{program, maxSoc, autoUnlock}</code>. <code>autoUnlock</code> legt fest, ob das Ladekabel nach dem Laden automatisch entriegelt wird.</dd>
+        <dt>maxSoc</dt><dd>Ladegrenze setzen. Wert: Prozent, oder <code>{value, program}</code>. Kann das Fahrzeug die Grenze nicht je Programm setzen, wird ein Befehl mit <code>program</code> abgelehnt.</dd>
+        <dt>chargeProgram</dt><dd>Ladeprogramm wählen. Wert: <code>DEFAULT</code>, <code>HOME</code> oder <code>WORK</code>, oder <code>{program, maxSoc, autoUnlock}</code>. Ohne <code>maxSoc</code> bleibt die bisherige Grenze des Programms; liegen noch keine Daten des Fahrzeugs vor, wird der Befehl dann nicht gesendet. <code>autoUnlock</code> legt fest, ob das Ladekabel nach dem Laden automatisch entriegelt wird.</dd>
         <dt>chargingStop</dt><dd>Laden stoppen. Kein Wert.</dd>
         <dt>batteryConditioningStart, batteryConditioningStop</dt><dd>Batterie für das Schnellladen vorkonditionieren und die Vorkonditionierung beenden. Kein Wert.</dd>
         <dt>preconditioningStart, preconditioningStop</dt><dd>Vorklimatisierung starten und stoppen. Kein Wert.</dd>
         <dt>temperature</dt><dd>Zieltemperatur der Klimatisierung in °C. Wert: eine Zahl für alle vorderen Zonen oder Zonen wie <code>{frontLeft: 21, rearCenter: 20}</code>.</dd>
         <dt>preconditioningSeats</dt><dd>Sitzheizung bei der Vorklimatisierung je Sitz. Wert: <code>{frontLeft, frontRight, rearLeft, rearRight}</code> mit <code>true</code> oder <code>false</code>; nicht genannte Sitze bleiben unverändert.</dd>
-        <dt>departureTime</dt><dd>Einmalige Abfahrtszeit. Wert: Uhrzeit wie <code>07:30</code>, oder <code>off</code> bzw. <code>false</code> zum Abschalten.</dd>
+        <dt>departureTime</dt><dd>Einmalige Abfahrtszeit. Wert: Uhrzeit wie <code>07:30</code> oder Minuten nach Mitternacht (<code>0</code> ist 0:00 Uhr); <code>off</code> oder <code>false</code> schaltet sie ab.</dd>
         <dt>lock</dt><dd>Fahrzeug verriegeln. Kein Wert.</dd>
         <dt>windowsClose, sunroofClose</dt><dd>Fenster bzw. Schiebedach schließen. Kein Wert.</dd>
         <dt>flashLights</dt><dd>Lichtsignal, um das Fahrzeug zu finden. Freiwillig: <code>{duration}</code> in Sekunden.</dd>

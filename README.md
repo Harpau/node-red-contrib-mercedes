@@ -72,14 +72,14 @@ in der Hilfe des Nodes. Beispiel-Flows liegen im Editor unter
 
 | Befehl | Wert | Hinweis |
 |---|---|---|
-| Ladegrenze setzen (`maxSoc`) | Prozentwert | gilt für das gewählte Ladeprogramm, sofern kein anderes genannt ist |
-| Ladeprogramm wählen (`chargeProgram`) | `DEFAULT`, `HOME` oder `WORK` | ohne Ladegrenze bleibt die bisherige Grenze des Programms; auf Wunsch mit der Einstellung, ob das Ladekabel nach dem Laden automatisch entriegelt wird |
+| Ladegrenze setzen (`maxSoc`) | Prozentwert | gilt für das gewählte Ladeprogramm, sofern kein anderes genannt ist; kann das Fahrzeug die Grenze nicht je Programm setzen, wird ein Befehl mit Programm abgelehnt |
+| Ladeprogramm wählen (`chargeProgram`) | `DEFAULT`, `HOME` oder `WORK` | ohne Ladegrenze bleibt die bisherige Grenze des Programms, dafür müssen Daten des Fahrzeugs vorliegen; auf Wunsch mit der Einstellung, ob das Ladekabel nach dem Laden automatisch entriegelt wird |
 | Laden stoppen (`chargingStop`) | – | nur aus dem Protokollschema abgeleitet, an keinem Fahrzeug erprobt |
 | Batterie vorkonditionieren, Vorkonditionierung beenden (`batteryConditioningStart`, `batteryConditioningStop`) | – | für das Schnellladen |
 | Vorklimatisierung starten, stoppen (`preconditioningStart`, `preconditioningStop`) | – | |
 | Temperatur setzen (`temperature`) | Grad Celsius, wahlweise je Zone | ohne Zone gilt der Wert für alle vorderen Zonen |
 | Sitzheizung der Vorklimatisierung (`preconditioningSeats`) | an oder aus je Sitz | nicht genannte Sitze bleiben unverändert |
-| Abfahrtszeit einstellen (`departureTime`) | Uhrzeit wie `07:30` oder `off` | einmalige Abfahrtszeit |
+| Abfahrtszeit einstellen (`departureTime`) | Uhrzeit wie `07:30`, Minuten nach Mitternacht oder `off` | einmalige Abfahrtszeit; `0` ist Mitternacht, abgeschaltet wird mit `off` oder `false` |
 | Verriegeln (`lock`) | – | |
 | Fenster schließen, Schiebedach schließen (`windowsClose`, `sunroofClose`) | – | |
 | Lichtsignal geben (`flashLights`) | Dauer in Sekunden, freiwillig | zum Auffinden des Fahrzeugs |

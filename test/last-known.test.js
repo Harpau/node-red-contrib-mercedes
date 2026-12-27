@@ -169,3 +169,22 @@ test('gleichzeitige Abfragen desselben Werts teilen sich einen Abruf', async () 
   // Danach ist der Weg für einen neuen Abruf wieder frei.
   assert.equal((await known.get('wert', slow)).value, 3);
 });
+
+test('ein Wert, der dem Aufrufer nicht reicht, wird vor Ablauf der Zeit neu abgerufen', async () => {
+  const known = new LastKnown();
+  const source = createSource({ part: true }, serverError(), { part: false });
+  const accept = (value) => !value.part;
+
+  await known.get('wert', source, { maxAgeMs: HOUR });
+  // Ohne besondere Ansprüche gilt der bekannte Wert.
+  assert.deepEqual((await known.get('wert', source, { maxAgeMs: HOUR })).value, { part: true });
+  assert.equal(source.calls(), 1);
+
+  // Scheitert der neue Abruf, bleibt er der Rückfall.
+  const during = await known.get('wert', source, { maxAgeMs: HOUR, accept });
+  assert.deepEqual([during.value, during.stale], [{ part: true }, true]);
+
+  assert.deepEqual((await known.get('wert', source, { maxAgeMs: HOUR, accept })).value, { part: false });
+  await known.get('wert', source, { maxAgeMs: HOUR, accept });
+  assert.equal(source.calls(), 3);
+});

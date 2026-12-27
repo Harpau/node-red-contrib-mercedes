@@ -645,10 +645,13 @@ test('im Befehls-Node eingetragene Werte haben Vorrang vor der Nachricht', async
 });
 
 test('der Befehls-Node wählt ein Ladeprogramm und nimmt Objekte als payload', async (t) => {
-  const { server, messages, command, commandRequests } = await setup(t, {
+  const { server, messages, command, commandRequests, account } = await setup(t, {
     flow: commandFlow({ command: 'chargeProgram' }),
   });
   await connected(server);
+  // Ohne Ladegrenze braucht der Befehl den Zustand, um die bisherige Grenze zu erhalten.
+  server.connections[0].send(fullUpdate());
+  await waitFor(() => account.client.vehicles.has(VIN), { label: 'Fahrzeugzustand' });
 
   command.receive({ payload: 'work' });
   await waitFor(() => messages.length === 1, { label: 'erstes Ergebnis' });

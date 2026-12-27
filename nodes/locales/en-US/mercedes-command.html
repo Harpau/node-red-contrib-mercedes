@@ -16,14 +16,14 @@
     </dl>
     <h3>Commands</h3>
     <dl class="message-properties">
-        <dt>maxSoc</dt><dd>Set the charge limit. Value: percent, or <code>{value, program}</code>.</dd>
-        <dt>chargeProgram</dt><dd>Select a charge program. Value: <code>DEFAULT</code>, <code>HOME</code> or <code>WORK</code>, or <code>{program, maxSoc, autoUnlock}</code>. <code>autoUnlock</code> controls whether the charging cable is unlocked automatically after charging.</dd>
+        <dt>maxSoc</dt><dd>Set the charge limit. Value: percent, or <code>{value, program}</code>. If the vehicle cannot set the limit per program, a command with <code>program</code> is rejected.</dd>
+        <dt>chargeProgram</dt><dd>Select a charge program. Value: <code>DEFAULT</code>, <code>HOME</code> or <code>WORK</code>, or <code>{program, maxSoc, autoUnlock}</code>. Without <code>maxSoc</code> the current limit of the program is kept; if there is no data from the vehicle yet, the command is not sent in that case. <code>autoUnlock</code> controls whether the charging cable is unlocked automatically after charging.</dd>
         <dt>chargingStop</dt><dd>Stop charging. No value.</dd>
         <dt>batteryConditioningStart, batteryConditioningStop</dt><dd>Precondition the battery for fast charging and end the preconditioning. No value.</dd>
         <dt>preconditioningStart, preconditioningStop</dt><dd>Start and stop preconditioning. No value.</dd>
         <dt>temperature</dt><dd>Target temperature of the climate control in °C. Value: a number for all front zones, or zones such as <code>{frontLeft: 21, rearCenter: 20}</code>.</dd>
         <dt>preconditioningSeats</dt><dd>Seat heating during preconditioning per seat. Value: <code>{frontLeft, frontRight, rearLeft, rearRight}</code> with <code>true</code> or <code>false</code>; seats not named stay unchanged.</dd>
-        <dt>departureTime</dt><dd>One-off departure time. Value: a time such as <code>07:30</code>, or <code>off</code> or <code>false</code> to switch it off.</dd>
+        <dt>departureTime</dt><dd>One-off departure time. Value: a time such as <code>07:30</code> or minutes after midnight (<code>0</code> is 0:00); <code>off</code> or <code>false</code> switches it off.</dd>
         <dt>lock</dt><dd>Lock the vehicle. No value.</dd>
         <dt>windowsClose, sunroofClose</dt><dd>Close the windows or the sunroof. No value.</dd>
         <dt>flashLights</dt><dd>Flash the lights to find the vehicle. Optional: <code>{duration}</code> in seconds.</dd>
