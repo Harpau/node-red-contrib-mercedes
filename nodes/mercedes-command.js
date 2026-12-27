@@ -45,8 +45,12 @@ module.exports = function (RED) {
       return;
     }
 
+    // Angenommene Nachrichten, deren Befehl noch nicht beendet ist, und wie viele davon warten
     let running = 0;
+    let waiting = 0;
     let closed = false;
+    // Verwirft beim Schließen des Nodes die Befehle, die noch nicht gesendet sind.
+    const cancel = new AbortController();
     // true, solange der Status eine Störung der Verbindung zeigt und nicht einen Befehl
     let showsConnection = false;
     // Befehle brauchen die Live-Verbindung; das Abonnement startet sie.
@@ -120,23 +124,54 @@ module.exports = function (RED) {
       }
     }
 
+    function showProgress() {
+      const sending = running > waiting;
+      const key = sending ? (waiting > 0 ? 'sending-more' : 'sending') : 'waiting';
+      node.status({ fill: 'blue', shape: sending ? 'dot' : 'ring', text: RED._(`mercedes-command.status.${key}`, { waiting }) });
+    }
+
     node.on('input', async (msg, send, done) => {
       const name = configuredCommand === FROM_MESSAGE ? msg.command : configuredCommand;
+      let queued = false;
+      const setQueued = (value) => {
+        waiting += Number(value) - Number(queued);
+        queued = value;
+      };
+      const progress = {
+        signal: cancel.signal,
+        onWaiting() {
+          setQueued(true);
+          showProgress();
+        },
+        onStart() {
+          if (!queued) return;
+          setQueued(false);
+          showProgress();
+        },
+      };
+      /** Zeigt das Ergebnis, sofern keine weiteren Befehle dieses Nodes offen sind. */
+      const finish = (status) => {
+        running -= 1;
+        setQueued(false);
+        if (running > 0) showProgress();
+        else node.status(status);
+      };
+
       running += 1;
       showsConnection = false;
-      node.status({ fill: 'blue', shape: 'dot', text: RED._('mercedes-command.status.sending') });
+      showProgress();
       try {
         if (!COMMAND_NAMES.includes(name)) {
           throw new Error(RED._('mercedes-command.errors.unknown-command', { command: String(name), commands: COMMAND_NAMES.join(', ') }));
         }
         const vin = await resolveVin();
-        const result = await account.client.executeCommand(vin, name, buildParams(name, msg));
+        const result = await account.client.executeCommand(vin, name, buildParams(name, msg), progress);
         // Die Verbindung übersteht einen Deploy, dieser Node nicht. Status und Ausgänge
         // gehören dann schon seinem Nachfolger.
         if (closed) return;
         msg.payload = result;
         if (msg.topic === undefined) msg.topic = vin;
-        node.status({
+        finish({
           fill: 'green',
           shape: 'dot',
           text: RED._('mercedes-command.status.done', { time: new Date().toLocaleTimeString() }),
@@ -144,16 +179,18 @@ module.exports = function (RED) {
         send(msg);
         done();
       } catch (error) {
-        if (closed) return;
-        node.status({ fill: 'red', shape: 'ring', text: RED._('mercedes-command.status.failed') });
+        if (closed) {
+          if (error.code === 'CANCELLED') node.warn(RED._('mercedes-command.errors.cancelled', { command: name }));
+          return;
+        }
+        finish({ fill: 'red', shape: 'ring', text: RED._('mercedes-command.status.failed') });
         done(error);
-      } finally {
-        running -= 1;
       }
     });
 
     node.on('close', () => {
       closed = true;
+      cancel.abort();
       unsubscribe();
       node.status({});
     });

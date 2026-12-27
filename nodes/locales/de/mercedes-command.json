@@ -121,6 +121,8 @@
             "auth-required": "Anmeldung nötig",
             "blocked": "gesperrt (HTTP 429)",
             "sending": "sende …",
+            "sending-more": "sende … · Warteschlange: __waiting__",
+            "waiting": "Warteschlange: __waiting__",
             "done": "erledigt __time__",
             "failed": "fehlgeschlagen"
         },
@@ -128,7 +130,8 @@
             "unknown-command": "Unbekannter Befehl \"__command__\". Möglich: __commands__",
             "vin-required": "Das Konto hat mehrere Fahrzeuge. Bitte im Node eine VIN eintragen.",
             "no-vehicle": "Dem Konto ist kein Fahrzeug zugeordnet.",
-            "vehicles-failed": "Die Fahrzeuge des Kontos ließen sich nicht abrufen; der Befehl wurde nicht gesendet. __error__"
+            "vehicles-failed": "Die Fahrzeuge des Kontos ließen sich nicht abrufen; der Befehl wurde nicht gesendet. __error__",
+            "cancelled": "Der Befehl \"__command__\" wurde nicht mehr gesendet, weil der Node vorher beendet wurde, etwa durch einen Deploy."
         },
         "editor": {
             "select-account": "Bitte zuerst ein Konto wählen.",

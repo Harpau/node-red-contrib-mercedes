@@ -121,6 +121,8 @@
             "auth-required": "sign-in required",
             "blocked": "blocked (HTTP 429)",
             "sending": "sending …",
+            "sending-more": "sending … · queue: __waiting__",
+            "waiting": "queue: __waiting__",
             "done": "done __time__",
             "failed": "failed"
         },
@@ -128,7 +130,8 @@
             "unknown-command": "Unknown command \"__command__\". Possible: __commands__",
             "vin-required": "The account has several vehicles. Enter a VIN in the node.",
             "no-vehicle": "No vehicle is assigned to the account.",
-            "vehicles-failed": "The vehicles of the account could not be queried; the command was not sent. __error__"
+            "vehicles-failed": "The vehicles of the account could not be queried; the command was not sent. __error__",
+            "cancelled": "The command \"__command__\" was not sent because the node was stopped before, for example by a deploy."
         },
         "editor": {
             "select-account": "Select an account first.",

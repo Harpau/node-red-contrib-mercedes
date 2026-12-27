@@ -106,13 +106,13 @@ async function setup(
       if (Array.isArray(answer)) answer = { states: answer };
       if (answer.delayMs) await pause(answer.delayMs);
       for (const state of answer.states) {
-        const status = { process_id: 4711, request_id: request.request_id, state, timestamp_in_ms: 1797350000000 };
+        const status = { process_id: 4711, request_id: request.request_id, state, timestamp_in_ms: 1797350000000, ...answer.status };
         if (state === 'FAILED') status.errors = answer.errors ?? [];
         ws.send(
           encodePush({
             apptwin_command_status_updates_by_vin: {
               sequence_number: (sequence += 1),
-              updates_by_vin: { [VIN]: { vin: VIN, updates_by_pid: { 4711: status } } },
+              updates_by_vin: { [VIN]: { vin: VIN, updates_by_pid: { [status.process_id]: status } } },
             },
           }),
         );
@@ -306,8 +306,8 @@ test('Ladeprogramm wählen: ohne bekannten Zustand geht der Befehl nur mit Ladeg
 
   // Meldet das Fahrzeug zwar Daten, aber keine Grenzen je Programm, gibt es nichts zu erhalten.
   await sendState(statusUpdate({ soc: { value: 50, metadata: meta } }));
-  await client.executeCommand(VIN, 'chargeProgram', { program: 'HOME' });
-  assert.deepEqual(requests[1].charge_program_configure, { charge_program: 'HOME_CHARGE_PROGRAM' });
+  await client.executeCommand(VIN, 'chargeProgram', { program: 'WORK' });
+  assert.deepEqual(requests[1].charge_program_configure, { charge_program: 'WORK_CHARGE_PROGRAM' });
 });
 
 test('Ladeprogramm wählen: sendet die bisherige Grenze des Programms mit', async (t) => {
@@ -437,14 +437,204 @@ test('bleibt die Bestätigung aus, endet der Befehl mit einer Zeitüberschreitun
   assert.equal(requests.length, 2);
 });
 
-test('je Fahrzeug läuft nur ein Befehl gleichzeitig', async (t) => {
+test('Befehle an dasselbe Fahrzeug laufen nacheinander in der Reihenfolge ihres Aufrufs', async (t) => {
+  const { client, requests } = await setup(t, { respond: () => ({ states: ['FINISHED'], delayMs: 60 }) });
+  const events = [];
+  const run = (label, name, params) =>
+    client
+      .executeCommand(VIN, name, params, {
+        onWaiting: () => events.push(`${label} wartet`),
+        onStart: () => events.push(`${label} beginnt mit ${requests.length} gesendeten`),
+      })
+      .then((result) => events.push(`${label} fertig: ${result.command}`));
+
+  await Promise.all([
+    run('A', 'preconditioningStart'),
+    run('B', 'maxSoc', { value: 80, program: 'HOME' }),
+    run('C', 'preconditioningStop'),
+  ]);
+
+  assert.deepEqual(
+    requests.map((request) => request.command),
+    ['zev_preconditioning_start', 'charge_program_configure', 'zev_preconditioning_stop'],
+  );
+  assert.deepEqual(events.filter((event) => event.includes('wartet')), ['B wartet', 'C wartet']);
+  assert.deepEqual(events.filter((event) => event.includes('beginnt')), [
+    'A beginnt mit 0 gesendeten',
+    'B beginnt mit 1 gesendeten',
+    'C beginnt mit 2 gesendeten',
+  ]);
+  assert.deepEqual(events.filter((event) => event.includes('fertig')), [
+    'A fertig: preconditioningStart',
+    'B fertig: maxSoc',
+    'C fertig: preconditioningStop',
+  ]);
+});
+
+test('scheitert ein Befehl, folgt der nächste trotzdem', async (t) => {
+  const answers = [{ states: ['FAILED'], errors: [{ code: 'X', message: 'abgelehnt' }] }, null, ['FINISHED']];
+  const { client, requests } = await setup(t, { respond: () => answers.shift() });
+
+  const rejected = client.executeCommand(VIN, 'preconditioningStart');
+  const invalid = client.executeCommand(VIN, 'maxSoc', { value: 85 });
+  const unanswered = client.executeCommand(VIN, 'preconditioningStart');
+  const last = client.executeCommand(VIN, 'preconditioningStop');
+
+  await Promise.all([rejectsWith(rejected, 'FAILED'), rejectsWith(invalid, 'INVALID'), rejectsWith(unanswered, 'TIMEOUT')]);
+  assert.equal((await last).state, 'FINISHED');
+  assert.equal(requests.length, 3);
+});
+
+test('ein Befehl an ein anderes Fahrzeug wartet nicht', async (t) => {
+  const { client } = await setup(t, { respond: () => ({ states: ['FINISHED'], delayMs: 150 }) });
+  let finished = false;
+  const first = client.executeCommand(VIN, 'preconditioningStart').then(() => (finished = true));
+
+  // Zu diesem Fahrzeug kennt der Server nichts; der Befehl scheitert sofort statt zu warten.
+  const onWaiting = () => assert.fail('darf nicht warten');
+  await assert.rejects(client.executeCommand('TESTVIN0000000002', 'preconditioningStart', {}, { onWaiting }));
+  assert.equal(finished, false);
+  await first;
+});
+
+test('warten schon zu viele Befehle, wird ein weiterer abgelehnt', async (t) => {
+  const { client, requests } = await setup(t, {
+    respond: () => ({ states: ['FINISHED'], delayMs: 40 }),
+    commands: { queueLimit: 2 },
+  });
+  const accepted = [1, 2, 3].map(() => client.executeCommand(VIN, 'preconditioningStart'));
+
+  await rejectsWith(client.executeCommand(VIN, 'preconditioningStop'), 'BUSY', /warten bereits 2 Befehle.*nicht gesendet/);
+  await Promise.all(accepted);
+  assert.equal(requests.length, 3);
+
+  // Danach ist wieder Platz.
+  await client.executeCommand(VIN, 'preconditioningStop');
+  assert.equal(requests.length, 4);
+});
+
+test('wartet ein Befehl zu lange, wird er verworfen und nicht verspätet gesendet', async (t) => {
+  const { client, requests } = await setup(t, {
+    respond: () => ({ states: ['FINISHED'], delayMs: 200 }),
+    commands: { queueWaitMs: 80 },
+  });
+  const first = client.executeCommand(VIN, 'preconditioningStart');
+  await rejectsWith(client.executeCommand(VIN, 'preconditioningStop'), 'BUSY', /auf frühere Befehle gewartet.*nicht gesendet/);
+
+  await first;
+  await pause(30);
+  assert.equal(requests.length, 1);
+  await client.executeCommand(VIN, 'preconditioningStop');
+  assert.equal(requests.length, 2);
+});
+
+test('ein Abbruch verwirft Befehle, solange sie nicht gesendet sind', async (t) => {
   const { client, requests } = await setup(t, { respond: () => ({ states: ['FINISHED'], delayMs: 80 }) });
+  const cancel = new AbortController();
+  const options = { signal: cancel.signal };
+
+  const sent = client.executeCommand(VIN, 'preconditioningStart', {}, options);
+  const waiting = client.executeCommand(VIN, 'preconditioningStop', {}, options);
+  const other = client.executeCommand(VIN, 'maxSoc', { value: 80, program: 'HOME' });
+  await waitFor(() => requests.length === 1, { label: 'erster Befehl am Server' });
+  cancel.abort();
+
+  // Der gesendete Befehl läuft zu Ende, und ein fremder in der Warteschlange bleibt unberührt.
+  await rejectsWith(waiting, 'CANCELLED');
+  await rejectsWith(client.executeCommand(VIN, 'preconditioningStop', {}, options), 'CANCELLED');
+  assert.equal((await sent).state, 'FINISHED');
+  await other;
+  assert.deepEqual(requests.map((request) => request.command), ['zev_preconditioning_start', 'charge_program_configure']);
+});
+
+test('ein Abbruch verwirft auch den Befehl, der noch auf den Fahrzeugzustand wartet', async (t) => {
+  const { client, requests, sendState } = await setup(t);
+  const cancel = new AbortController();
+
+  const running = client.executeCommand(VIN, 'maxSoc', { value: 80 }, { signal: cancel.signal });
+  await pause(30);
+  cancel.abort();
+  await Promise.all([rejectsWith(running, 'CANCELLED'), sendState()]);
+
+  assert.equal(requests.length, 0);
+  await client.executeCommand(VIN, 'maxSoc', { value: 80 });
+  assert.equal(requests.length, 1);
+});
+
+test('ein Folgebefehl macht den vorigen nicht rückgängig, auch wenn das Fahrzeug noch alte Werte meldet', async (t) => {
+  const { client, requests, sendState } = await setup(t, {
+    commandCapabilities: () => ({ status: 200, body: { commands: [...capabilities().commands, ...extendedCapabilities().commands] } }),
+  });
+  await sendState(temperatureState());
+
+  await Promise.all([
+    client.executeCommand(VIN, 'temperature', { temperature: { frontLeft: 19 } }),
+    client.executeCommand(VIN, 'temperature', { temperature: { frontRight: 24 } }),
+    // HOME hatte 90 %; die Grenze ohne Programm gilt danach für HOME und nicht für DEFAULT.
+    client.executeCommand(VIN, 'chargeProgram', { program: 'HOME' }),
+    client.executeCommand(VIN, 'maxSoc', { value: 60 }),
+    client.executeCommand(VIN, 'chargeProgram', { program: 'HOME' }),
+  ]);
+
+  assert.deepEqual(sentTemperatures(requests[1]), { frontleft: 19, frontright: 24 });
+  const home = (value) => ({ charge_program: 'HOME_CHARGE_PROGRAM', max_soc: { value } });
+  assert.deepEqual(requests.slice(2).map((request) => request.charge_program_configure), [home(90), home(60), home(60)]);
+});
+
+test('ein bestätigter Wert gilt nur kurz, danach zählt wieder der gemeldete Zustand', async (t) => {
+  const { client, requests, sendState } = await setup(t, {
+    commandCapabilities: extendedCapabilities(),
+    commands: { confirmedValidMs: 40 },
+  });
+  await sendState(temperatureState());
+
+  await client.executeCommand(VIN, 'temperature', { temperature: { frontLeft: 19 } });
+  await pause(60);
+  await client.executeCommand(VIN, 'temperature', { temperature: { frontRight: 24 } });
+
+  assert.deepEqual(sentTemperatures(requests[1]), { frontleft: 23, frontright: 24 });
+});
+
+test('eine abgelehnte Änderung zählt nicht als bestätigt', async (t) => {
+  const answers = [['FAILED'], ['FINISHED']];
+  const { client, requests, sendState } = await setup(t, {
+    commandCapabilities: extendedCapabilities(),
+    respond: () => answers.shift(),
+  });
+  await sendState(temperatureState());
+
+  await rejectsWith(client.executeCommand(VIN, 'temperature', { temperature: { frontLeft: 19 } }), 'FAILED');
+  await client.executeCommand(VIN, 'temperature', { temperature: { frontRight: 24 } });
+
+  assert.deepEqual(sentTemperatures(requests[1]), { frontleft: 23, frontright: 24 });
+});
+
+test('eine verspätete Meldung ohne Anfrage-ID gilt nicht für den nachgerückten Befehl', async (t) => {
+  let processId = 0;
+  const { client, server, requests } = await setup(t, {
+    respond: () => ({ states: ['ENQUEUED'], status: { process_id: (processId += 1), request_id: '' } }),
+  });
+  const update = (pid, state) =>
+    server.connections[0].send(
+      encodePush({
+        apptwin_command_status_updates_by_vin: {
+          sequence_number: 500 + pid,
+          updates_by_vin: { [VIN]: { vin: VIN, updates_by_pid: { [pid]: { process_id: pid, state } } } },
+        },
+      }),
+    );
 
   const first = client.executeCommand(VIN, 'preconditioningStart');
-  await rejectsWith(client.executeCommand(VIN, 'preconditioningStop'), 'BUSY');
+  const second = client.executeCommand(VIN, 'preconditioningStop');
+  await rejectsWith(first, 'TIMEOUT');
+  await waitFor(() => requests.length === 2, { label: 'zweiter Befehl am Server' });
+  await pause(20);
 
-  assert.equal((await first).state, 'FINISHED');
-  assert.equal(requests.length, 1);
+  // Die Ablehnung gehört zum ersten, längst abgelaufenen Befehl.
+  update(1, 'FAILED');
+  await pause(20);
+  update(2, 'FINISHED');
+  assert.equal((await second).state, 'FINISHED');
 });
 
 test('wartet die Verbindung gerade auf den nächsten Aufbau, wird für den Befehl sofort verbunden', async (t) => {
@@ -617,7 +807,8 @@ test('Temperatur: einzelne Zonen; die übrigen vorderen behalten ihren Wert', as
 
   // Hintere Zonen gehen nur mit, wenn eine von ihnen genannt ist.
   await client.executeCommand(VIN, 'temperature', { temperature: { REAR_CENTER: 19.5 } });
-  assert.deepEqual(sentTemperatures(requests[1]), { frontleft: 23, frontright: 21.5, rearcenter: 19.5 });
+  // Vorn links gilt der eben bestätigte Wert, auch wenn das Fahrzeug noch 23 °C meldet.
+  assert.deepEqual(sentTemperatures(requests[1]), { frontleft: 20, frontright: 21.5, rearcenter: 19.5 });
 });
 
 test('Temperatur: ohne bekannten Zustand bleibt eine nicht genannte Zone weg', async (t) => {

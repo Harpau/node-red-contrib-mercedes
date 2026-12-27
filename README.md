@@ -93,9 +93,16 @@ Welche Befehle und Werte ein Fahrzeug annimmt, nennt es selbst. Der Dialog des
 Befehls-Nodes fragt das zur eingetragenen VIN ab und bietet nur diese Befehle, Programme
 und Temperaturzonen an; dafür muss das Konto übernommen (deployt) sein. Unabhängig davon
 prüfen die Nodes jeden Befehl vor dem Senden. Bei der Ladegrenze sind es meist 50 bis
-100 % in Zehnerschritten. Je Fahrzeug läuft immer nur ein Befehl. Auf die Bestätigung wird
-bis zu zwei Minuten gewartet; bleibt sie aus, kann der Befehl trotzdem noch ausgeführt
-werden.
+100 % in Zehnerschritten. Auf die Bestätigung wird bis zu zwei Minuten gewartet; bleibt sie
+aus, kann der Befehl trotzdem noch ausgeführt werden.
+
+Je Fahrzeug läuft immer nur ein Befehl. Weitere warten und folgen in der Reihenfolge, in der
+sie eingetroffen sind, auch aus anderen Befehls-Nodes desselben Kontos und auch dann, wenn
+ein früherer scheitert. Soll ein Befehl nur nach dem Erfolg eines anderen gesendet werden,
+hängt man seinen Node an den Ausgang des ersten. Höchstens zehn Befehle warten je Fahrzeug,
+jeder bis zu fünf Minuten; darüber hinaus meldet der Node einen Fehler und sendet den Befehl
+nicht. Ein Deploy, der den Befehls-Node ersetzt, verwirft seine noch nicht gesendeten
+Befehle und nennt sie im Protokoll.
 
 Diese Angaben und die Fahrzeugliste fragen die Nodes bei Mercedes ab und merken sie sich.
 Beantwortet Mercedes eine dieser Abfragen vorübergehend nicht, etwa mit HTTP 502, gilt der
@@ -306,10 +313,15 @@ erhalten, wenn `MercedesClient` eine Ablage bekommt:
 
 Die Live-Verbindung muss gestartet sein. Wartet sie gerade auf den nächsten Aufbau, wird
 für den Befehl sofort verbunden. Das Ereignis `command` meldet den Fortschritt. Fehler
-kommen als `CommandError` mit einem `code`: `UNSUPPORTED`, `INVALID`, `BUSY`,
-`NOT_CONNECTED`, `NO_CAPABILITIES` (Abfrage bei Mercedes gestört und noch kein Stand
-bekannt), `NO_STATE`, `TIMEOUT` oder `FAILED` (dann mit den Meldungen des Fahrzeugs in
-`errors`).
+kommen als `CommandError` mit einem `code`: `UNSUPPORTED`, `INVALID`, `BUSY` (es warten zu
+viele Befehle, oder dieser hat zu lange gewartet), `CANCELLED`, `NOT_CONNECTED`,
+`NO_CAPABILITIES` (Abfrage bei Mercedes gestört und noch kein Stand bekannt), `NO_STATE`,
+`TIMEOUT` oder `FAILED` (dann mit den Meldungen des Fahrzeugs in `errors`).
+
+Läuft an ein Fahrzeug schon ein Befehl, wartet der nächste. Ein viertes Argument
+`{ signal, onWaiting, onStart }` ist freiwillig: Mit dem `AbortSignal` lässt sich ein Befehl
+abbrechen, solange er nicht gesendet ist, und die beiden Funktionen melden, dass er warten
+muss und dass er an der Reihe ist.
 
 An einem echten Fahrzeug erprobt (Dezember 2026, Head-Unit NTG7) sind Ladegrenze,
 Ladeprogramm, Vorklimatisierung, Verriegeln, Schiebedach schließen, Lichtsignal,

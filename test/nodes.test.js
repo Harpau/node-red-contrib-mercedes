@@ -756,12 +756,16 @@ test('Temperatur: Wert aus der Nachricht, als Zahl für die gewählte Zone oder 
 
   // Eine Zahl gilt für die im Node gewählte Zone.
   assert.deepEqual(temperatures(await sendCommand(context, { payload: 22 })), { frontright: 22 });
-  // Eine Zonenliste gilt so, wie sie ist.
+  // Eine Zonenliste gilt so, wie sie ist; vorn rechts behält den eben bestätigten Wert.
   assert.deepEqual(temperatures(await sendCommand(context, { payload: { frontLeft: 20, rearCenter: 19 } })), {
     frontleft: 20,
+    frontright: 22,
     rearcenter: 19,
   });
-  assert.deepEqual(temperatures(await sendCommand(context, { payload: { temperature: 23.5 } })), { frontright: 23.5 });
+  assert.deepEqual(temperatures(await sendCommand(context, { payload: { temperature: 23.5 } })), {
+    frontleft: 20,
+    frontright: 23.5,
+  });
 });
 
 test('Sitzheizung: Angaben aus dem Node und aus der Nachricht ergänzen sich', async (t) => {
@@ -1438,19 +1442,82 @@ test('ein Befehl, dessen Node ein Deploy ersetzt, meldet sich nicht mehr beim Na
   const after = await deploy(flow);
   const { errors } = watch(after.command);
 
-  // Der Befehl läuft auf der weitergeführten Verbindung noch, ein zweiter wird abgelehnt.
+  // Der Befehl läuft auf der weitergeführten Verbindung noch, ein zweiter wartet auf ihn.
   after.command.receive({ payload: true });
-  await waitFor(() => errors.length === 1, { label: 'zweiter Befehl abgelehnt' });
-  assert.equal(errors[0].code, 'BUSY');
+  await pause(50);
+  assert.equal(commandRequests.length, 1);
+  assert.match(lastStatus(after.command).text, /waiting/);
 
-  // Nach dem Ablauf der Wartezeit meldet der geschlossene Node weder Status noch Fehler.
-  await pause(FAST_COMMANDS.timeoutMs + 50);
+  // Nach dem Ablauf der Wartezeit folgt der zweite, und der geschlossene Node meldet weder
+  // Status noch Fehler.
+  await waitFor(() => commandRequests.length === 2, { label: 'neuer Befehl am Server' });
   assert.deepEqual(lastStatus(command), {});
   assert.equal(callsOf(command, 'error').length, 0);
+  assert.equal(callsOf(command, 'warn').length, 0);
+  assert.equal(errors.length, 0);
   assert.equal(after.messages.length, 0);
   assert.equal(server.handshakes.length, 1);
+});
 
-  // Danach nimmt die Verbindung wieder Befehle an.
-  after.command.receive({ payload: true });
-  await waitFor(() => commandRequests.length === 2, { label: 'neuer Befehl am Server' });
+test('ein Deploy verwirft wartende Befehle und nennt sie im Protokoll', async (t) => {
+  const flow = commandFlow({ command: 'msg' });
+  const { server, command, commandRequests } = await setup(t, { flow, commandAnswer: () => ({ states: ['ENQUEUED'] }) });
+  await connected(server);
+  command.receive({ command: 'lock' });
+  command.receive({ command: 'preconditioningStart' });
+  await waitFor(() => commandRequests.length === 1, { label: 'erster Befehl am Server' });
+
+  await deploy(flow);
+  await waitFor(() => callsOf(command, 'warn').length === 1, { label: 'Hinweis auf den verworfenen Befehl' });
+  assert.match(callsOf(command, 'warn')[0].args[0], /cancelled/);
+  assert.deepEqual(lastStatus(command), {});
+
+  // Auch nach dem Ende des ersten Befehls geht der verworfene nicht mehr hinaus.
+  await pause(FAST_COMMANDS.timeoutMs + 50);
+  assert.equal(commandRequests.length, 1);
+  assert.equal(callsOf(command, 'error').length, 0);
+});
+
+test('schnell aufeinanderfolgende Befehle werden nacheinander gesendet, der Status zeigt die Warteschlange', async (t) => {
+  const { server, messages, command, commandRequests } = await setup(t, { flow: commandFlow({ command: 'msg' }) });
+  const { statuses, errors } = watch(command);
+  await connected(server);
+
+  command.receive({ command: 'temperature', payload: 21, marker: 1 });
+  command.receive({ command: 'preconditioningStart', marker: 2 });
+  command.receive({ command: 'lock', marker: 3 });
+  await waitFor(() => messages.length === 3, { label: 'drei Ergebnisse' });
+
+  assert.deepEqual(commandRequests.map((request) => request.command), [
+    'temperature_configure',
+    'zev_preconditioning_start',
+    'doors_lock',
+  ]);
+  assert.deepEqual(messages.map((msg) => [msg.marker, msg.payload.command]), [
+    [1, 'temperature'],
+    [2, 'preconditioningStart'],
+    [3, 'lock'],
+  ]);
+  assert.equal(errors.length, 0);
+  assert.ok(statuses.some((status) => /sending-more/.test(status.text)));
+  // "erledigt" erscheint erst, wenn kein Befehl mehr offen ist.
+  assert.deepEqual(statuses.map((status) => /done/.test(status.text)).filter(Boolean).length, 1);
+  assert.match(statuses.at(-1).text, /done/);
+});
+
+test('zwei Befehls-Nodes am selben Fahrzeug warten aufeinander', async (t) => {
+  const [accountConfig, commandConfig, out] = commandFlow({ command: 'lock' });
+  const flow = [accountConfig, commandConfig, { ...commandConfig, id: 'cmd2', command: 'preconditioningStart' }, out];
+  const { server, messages, command, commandRequests } = await setup(t, { flow });
+  await connected(server);
+  const other = helper.getNode('cmd2');
+  const { statuses, errors } = watch(other);
+
+  command.receive({});
+  other.receive({});
+  await waitFor(() => messages.length === 2, { label: 'beide Ergebnisse' });
+
+  assert.deepEqual(commandRequests.map((request) => request.command), ['doors_lock', 'zev_preconditioning_start']);
+  assert.equal(errors.length, 0);
+  assert.ok(statuses.some((status) => status.shape === 'ring' && /status\.waiting/.test(status.text)));
 });
