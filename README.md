@@ -98,9 +98,10 @@ prüfen die Nodes jeden Befehl vor dem Senden. Bei der Ladegrenze gilt der Berei
 Fahrzeug für den Befehl nennt, der gesendet wird; ohne Angabe sind es 50 bis 100 % in
 Zehnerschritten, bei Fahrzeugen mit dem Befehl `charging_configure` 0 bis 100 % in
 Einerschritten. Meldet das Fahrzeug eine eigene untere oder obere Grenze für die Ladegrenze,
-engt sie den Bereich ein. Diese Regel folgt mbapi2020 und ist an einem Fahrzeug mit
-`charging_configure` nicht erprobt. Auf die Bestätigung wird bis zu zwei Minuten gewartet; bleibt sie
-aus, kann der Befehl trotzdem noch ausgeführt werden.
+engt sie den Bereich ein; die Schritte bleiben dieselben. Diese Regel ist an mbapi2020
+angelehnt und an einem Fahrzeug mit `charging_configure` nicht erprobt. Auf die Bestätigung
+wird bis zu zwei Minuten gewartet; bleibt sie aus, kann der Befehl trotzdem noch ausgeführt
+werden.
 
 Je Fahrzeug läuft immer nur ein Befehl. Weitere warten und folgen in der Reihenfolge, in der
 sie eingetroffen sind, auch aus anderen Befehls-Nodes desselben Kontos und auch dann, wenn
