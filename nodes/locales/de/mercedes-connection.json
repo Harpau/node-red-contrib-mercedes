@@ -1,0 +1,21 @@
+{
+    "mercedes-connection": {
+        "label": {
+            "palette": "mercedes verbindung",
+            "account": "Konto",
+            "delay": "Wartezeit",
+            "seconds": "Sekunden bis zur Meldung einer Störung"
+        },
+        "status": {
+            "no-account": "kein Konto",
+            "connecting": "verbinde …",
+            "connected": "verbunden",
+            "error": "Verbindungsfehler",
+            "blocked": "gesperrt (HTTP 429)",
+            "auth-required": "Anmeldung nötig"
+        },
+        "errors": {
+            "blocked": "Mercedes hat die Verbindung gesperrt (HTTP 429)."
+        }
+    }
+}

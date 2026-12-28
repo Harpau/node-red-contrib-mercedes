@@ -1,0 +1,33 @@
+<script type="text/html" data-help-name="mercedes-connection">
+    <p>Gibt den Zustand der Verbindung zu Mercedes aus, etwa um bei einer fehlenden Anmeldung oder einer Sperre benachrichtigt zu werden.</p>
+    <h3>Eingang</h3>
+    <p>Jede Nachricht veranlasst den Node, den aktuellen Zustand auszugeben. Ihre Eigenschaften bleiben erhalten; <code>msg.payload</code> wird ersetzt.</p>
+    <h3>Ausgang</h3>
+    <dl class="message-properties">
+        <dt>payload.state <span class="property-type">string</span></dt>
+        <dd>Der Zustand, siehe unten.</dd>
+        <dt>payload.ok <span class="property-type">boolean</span></dt>
+        <dd><code>true</code>, solange die Verbindung funktioniert.</dd>
+        <dt>payload.error <span class="property-type">string</span></dt>
+        <dd>Der Grund der Störung als Text; ohne Störung <code>null</code>.</dd>
+        <dt>payload.nextAttemptAt <span class="property-type">string</span></dt>
+        <dd>Bei einer Störung der nächste Verbindungsversuch als ISO-Zeitpunkt; <code>null</code>, wenn keiner geplant ist oder gerade einer läuft.</dd>
+        <dt>previous <span class="property-type">string</span></dt>
+        <dd>Der zuvor gemeldete Zustand, bei der ersten Meldung <code>null</code>. Fehlt bei Nachrichten auf Anfrage.</dd>
+        <dt>topic <span class="property-type">string</span></dt>
+        <dd>Der Name des Konto-Nodes, sofern die eingehende Nachricht kein eigenes Topic hat.</dd>
+    </dl>
+    <h3>Zustände</h3>
+    <dl class="message-properties">
+        <dt>connected</dt><dd>Die Verbindung funktioniert. Die regelmäßigen Pausen, solange das Fahrzeug ruht, zählen dazu.</dd>
+        <dt>error</dt><dd>Der letzte Verbindungsversuch ist gescheitert. Der nächste folgt von selbst.</dd>
+        <dt>blocked</dt><dd>Mercedes lehnt die Verbindung mit HTTP 429 ab. Auch hier folgt der nächste Versuch von selbst, nach längerer Sperre erst nach etwa sechs Stunden.</dd>
+        <dt>auth-required</dt><dd>Die Anmeldung fehlt oder wurde abgelehnt. Meist sind dann die Zugangsdaten im Konto-Node zu prüfen.</dd>
+        <dt>connecting</dt><dd>Seit dem Start steht noch kein Ergebnis fest. Kommt nur bei Nachrichten auf Anfrage vor.</dd>
+    </dl>
+    <h3>Details</h3>
+    <p>Der Node sendet von sich aus, wenn sich der Zustand ändert, und nach einem Start oder Deploy einmal, sobald der Zustand feststeht. Wer nur Wechsel braucht, lässt Nachrichten mit <code>msg.previous</code> gleich <code>null</code> weg.</p>
+    <p>Die <b>Wartezeit</b> legt fest, wie lange <code>error</code> und <code>blocked</code> bestehen müssen, bevor der Node sie meldet; ohne Angabe sind es 60 Sekunden. Kurze Aussetzer behebt die Verbindung meist selbst, etwa eine Sperre durch eine neue Anmeldung. Bei 0 kommt jede Störung sofort. Eine fehlende Anmeldung und das Ende einer gemeldeten Störung kommen immer sofort.</p>
+    <p>Der Status des Nodes zeigt den Zustand ohne diese Verzögerung.</p>
+    <p>Wie die anderen Nodes hält auch dieser die Verbindung des Kontos offen.</p>
+</script>

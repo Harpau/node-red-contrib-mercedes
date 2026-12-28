@@ -11,6 +11,8 @@ const helper = require('node-red-node-test-helper');
 const accountNode = require('../nodes/mercedes-account');
 const vehicleNode = require('../nodes/mercedes-vehicle');
 const commandNode = require('../nodes/mercedes-command');
+const connectionNode = require('../nodes/mercedes-connection');
+const { withReason } = require('../nodes/common');
 const { MercedesClient } = require('../lib');
 const { PushMessage, ClientMessage, toPlainObject } = require('../lib/proto');
 const { createLoginServer, createToken, createSocketServer, waitFor } = require('./helpers');
@@ -38,7 +40,7 @@ const FAST = {
 };
 
 const FAST_COMMANDS = { timeoutMs: 400, holdMs: 2_000, stateWaitMs: 250, connectTimeoutMs: 1_000 };
-const NODES = [accountNode, vehicleNode, commandNode];
+const NODES = [accountNode, vehicleNode, commandNode, connectionNode];
 
 const meta = { timestamp: { seconds: 1797350000 } };
 
@@ -706,6 +708,10 @@ test('ungültige Werte und abgelehnte Befehle enden als Fehler ohne Ausgabe', as
 
   assert.equal(messages.length, 0);
   assert.equal(statuses.at(-1).fill, 'red');
+  // Der Status nennt den Grund, bei einer Ablehnung den des Fahrzeugs.
+  const reasons = statuses.map((status) => status.text).filter((text) => /status\.failed/.test(text));
+  assert.match(reasons[0], /status\.failed: .*50 bis 100 %/);
+  assert.match(reasons[1], /status\.failed: .*RIS_1: nicht möglich/);
 });
 
 // ---------------------------------------------------------------------------
@@ -1124,6 +1130,7 @@ test('ein Ausfall der Verbindung ist am Status zu sehen, ein kurzer Abbruch nich
   server.connections[1].terminate();
   await waitFor(() => statuses.at(-1).fill === 'yellow', { label: 'gelber Status' });
   assert.match(account.connection.error, /HTTP 503/);
+  assert.match(statuses.at(-1).text, /status\.error: .*HTTP 503/);
 
   available = true;
   await waitFor(() => statuses.at(-1).fill === 'green', { label: 'grüner Status nach dem Ausfall' });
@@ -1520,4 +1527,174 @@ test('zwei Befehls-Nodes am selben Fahrzeug warten aufeinander', async (t) => {
   assert.deepEqual(commandRequests.map((request) => request.command), ['doors_lock', 'zev_preconditioning_start']);
   assert.equal(errors.length, 0);
   assert.ok(statuses.some((status) => status.shape === 'ring' && /status\.waiting/.test(status.text)));
+});
+
+// ---------------------------------------------------------------------------
+// Verbindungs-Node
+// ---------------------------------------------------------------------------
+
+const connectionFlow = (connection = {}) => [
+  { id: 'acc', type: 'mercedes-account', name: 'Konto', region: 'Europe', timeZone: 'Europe/Berlin', reconnectDelay: 60 },
+  { id: 'con', type: 'mercedes-connection', account: 'acc', delay: 0, wires: [['out']], ...connection },
+  { id: 'out', type: 'helper' },
+];
+const states = (messages) => messages.map((msg) => msg.payload.state);
+
+test('Verbindung: meldet den Zustand einmal, die regelmäßigen Neuverbindungen nicht', async (t) => {
+  const { server, messages, account } = await setup(t, { flow: connectionFlow() });
+  await waitFor(() => messages.length === 1, { label: 'erste Meldung' });
+
+  assert.deepEqual(messages[0].payload, { state: 'connected', ok: true, error: null, nextAttemptAt: null });
+  assert.equal(messages[0].previous, null);
+  assert.equal(messages[0].topic, 'Konto');
+
+  for (const count of [2, 3]) {
+    server.connections.at(-1).close();
+    await waitFor(() => server.connections.length === count && account.connection.state === 'connected', { label: 'Neuverbindung' });
+  }
+  await pause(30);
+  assert.equal(messages.length, 1);
+  assert.deepEqual(lastStatus(helper.getNode('con')), { fill: 'green', shape: 'dot', text: 'mercedes-connection.status.connected' });
+});
+
+test('Verbindung: eine Störung kommt einmal mit Grund, ihr Ende ebenfalls', async (t) => {
+  let available = true;
+  const { server, messages } = await setup(t, { flow: connectionFlow(), onUpgrade: () => (available ? true : 503) });
+  await waitFor(() => messages.length === 1, { label: 'verbunden' });
+
+  available = false;
+  server.connections[0].terminate();
+  await waitFor(() => server.handshakes.length >= 5, { label: 'mehrere gescheiterte Versuche' });
+  assert.deepEqual(states(messages), ['connected', 'error']);
+  const [, failure] = messages;
+  assert.equal(failure.previous, 'connected');
+  assert.equal(failure.payload.ok, false);
+  assert.match(failure.payload.error, /HTTP 503/);
+  assert.equal(new Date(failure.payload.nextAttemptAt).toISOString(), failure.payload.nextAttemptAt);
+  assert.match(lastStatus(helper.getNode('con')).text, /status\.error: .*HTTP 503/);
+
+  available = true;
+  await waitFor(() => messages.length === 3, { label: 'wieder verbunden' });
+  assert.equal(messages[2].previous, 'error');
+  assert.deepEqual(messages[2].payload, { state: 'connected', ok: true, error: null, nextAttemptAt: null });
+});
+
+test('Verbindung: eine Störung unter der eingestellten Dauer bleibt ungemeldet, eine längere nicht', async (t) => {
+  let answer = true;
+  const { server, messages, account } = await setup(t, { flow: connectionFlow({ delay: 0.3 }), onUpgrade: () => answer });
+  await waitFor(() => messages.length === 1, { label: 'verbunden' });
+
+  answer = 429;
+  server.connections[0].terminate();
+  await waitFor(() => account.connection.state === 'blocked', { label: 'gesperrt' });
+  // Der Status zeigt die Störung sofort.
+  assert.equal(lastStatus(helper.getNode('con')).fill, 'red');
+  answer = true;
+  await waitFor(() => account.connection.state === 'connected', { label: 'Sperre vorbei' });
+  await pause(350);
+  assert.deepEqual(states(messages), ['connected']);
+
+  answer = 503;
+  server.connections.at(-1).terminate();
+  await waitFor(() => messages.length === 2, { label: 'gemeldete Störung' });
+  assert.equal(messages[1].payload.state, 'error');
+  // Wechselt eine gemeldete Störung ihre Art, erfährt der Flow das ohne neue Wartezeit.
+  answer = 429;
+  await waitFor(() => messages.length === 3, { label: 'gesperrt', timeoutMs: 250 });
+  assert.equal(messages[2].payload.state, 'blocked');
+  assert.equal(messages[2].previous, 'error');
+});
+
+test('Verbindung: eine Sperre nennt auch ohne Fehlermeldung ihren Grund', async (t) => {
+  const { messages } = await setup(t, { flow: connectionFlow(), onUpgrade: () => 429 });
+  await waitFor(() => messages.length === 1, { label: 'gesperrt' });
+
+  assert.equal(messages[0].payload.state, 'blocked');
+  assert.equal(messages[0].payload.error, 'mercedes-connection.errors.blocked');
+  assert.equal(messages[0].previous, null);
+});
+
+test('Verbindung: eine fehlende Anmeldung kommt sofort, auch bei langer Wartezeit', async (t) => {
+  const { messages } = await setup(t, { flow: connectionFlow({ delay: 60 }), token: null });
+  await waitFor(() => messages.length === 1, { label: 'Anmeldung nötig' });
+
+  // Der gescheiterte Versuch davor zählt nicht als eigene Störung.
+  assert.deepEqual(states(messages), ['auth-required']);
+  assert.equal(messages[0].payload.error, 'mercedes-account.errors.no-credentials');
+  assert.deepEqual(lastStatus(helper.getNode('con')), {
+    fill: 'red',
+    shape: 'ring',
+    text: 'mercedes-connection.status.auth-required: mercedes-account.errors.no-credentials',
+  });
+});
+
+test('Verbindung: ohne Angabe gilt eine Wartezeit, eine Anfrage bekommt den Zustand sofort', async (t) => {
+  // Ein geleertes Feld liefert einen leeren Text, der nicht als 0 zählen darf.
+  const { server, messages } = await setup(t, { flow: connectionFlow({ delay: '' }), onUpgrade: () => 503 });
+  const node = helper.getNode('con');
+  await waitFor(() => server.handshakes.length >= 3, { label: 'gescheiterte Versuche' });
+  assert.equal(messages.length, 0);
+
+  node.receive({ payload: 'egal', topic: 'eigenes', marker: 7 });
+  await waitFor(() => messages.length === 1, { label: 'Antwort auf Anfrage' });
+  assert.equal(messages[0].payload.state, 'error');
+  assert.match(messages[0].payload.error, /HTTP 503/);
+  assert.equal(messages[0].topic, 'eigenes');
+  assert.equal(messages[0].marker, 7);
+  assert.equal('previous' in messages[0], false);
+});
+
+test('Verbindung: nach einem Deploy kommt der Zustand einmal, der alte Node meldet nichts mehr', async (t) => {
+  let answer = true;
+  const { server, messages } = await setup(t, { flow: connectionFlow({ delay: 0.2 }), onUpgrade: () => answer });
+  await waitFor(() => messages.length === 1, { label: 'verbunden' });
+
+  const after = await deploy(connectionFlow({ delay: 0.2 }));
+  await waitFor(() => after.messages.length === 1, { label: 'Zustand nach dem Deploy' });
+  assert.equal(after.messages[0].payload.state, 'connected');
+  assert.equal(after.messages[0].previous, null);
+  assert.equal(server.handshakes.length, 1);
+
+  // Ein Deploy mitten in der Wartezeit: Nur der neue Node meldet die Störung.
+  answer = 429;
+  server.connections[0].terminate();
+  await waitFor(() => server.handshakes.length >= 2, { label: 'gesperrt' });
+  await pause(20);
+  const old = helper.getNode('con');
+  const last = await deploy(connectionFlow({ delay: 0.2 }));
+  await waitFor(() => last.messages.length === 1, { label: 'gemeldete Sperre' });
+  await pause(250);
+  assert.deepEqual(states(last.messages), ['blocked']);
+  assert.equal(callsOf(old, 'send').length, 1);
+});
+
+test('Verbindung: ohne Konto zeigt der Node das an', async (t) => {
+  await setup(t, { flow: connectionFlow({ account: '' }) });
+  assert.equal(lastStatus(helper.getNode('con')).text, 'mercedes-connection.status.no-account');
+});
+
+test('der Grund im Status bleibt einzeilig und kurz', () => {
+  assert.equal(withReason('Fehler', null), 'Fehler');
+  assert.equal(withReason('Fehler', ' erste\n  zweite '), 'Fehler: erste zweite');
+  const long = withReason('Fehler', 'x'.repeat(200));
+  assert.equal(long, `Fehler: ${'x'.repeat(79)}…`);
+});
+
+test('jeder Node hat Texte und Hilfe in beiden Sprachen mit denselben Schlüsseln', () => {
+  const { nodes } = require('../package.json')['node-red'];
+  const keys = (value, prefix = '') =>
+    Object.entries(value).flatMap(([key, child]) => (typeof child === 'object' ? keys(child, `${prefix}${key}.`) : `${prefix}${key}`));
+  for (const [type, file] of Object.entries(nodes)) {
+    const catalogs = ['de', 'en-US'].map((language) => {
+      const base = path.join(__dirname, `../nodes/locales/${language}/${type}`);
+      assert.match(fs.readFileSync(`${base}.html`, 'utf8'), new RegExp(`data-help-name="${type}"`));
+      return keys(JSON.parse(fs.readFileSync(`${base}.json`, 'utf8'))).sort();
+    });
+    assert.deepEqual(catalogs[0], catalogs[1]);
+    // Jeder fest im Code genannte Text muss im Katalog stehen.
+    const source = ['.js', '.html'].map((extension) => fs.readFileSync(path.join(__dirname, '..', file.replace('.js', extension)), 'utf8')).join('');
+    const used = [...source.matchAll(new RegExp(`["'\\]](${type}\\.[a-z-]+\\.[a-z-]+)["']`, 'g'))].map((match) => match[1]);
+    assert.ok(used.length > 0);
+    for (const key of used) assert.ok(catalogs[0].includes(key), `${key} fehlt im Katalog`);
+  }
 });

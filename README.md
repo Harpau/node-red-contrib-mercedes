@@ -50,7 +50,7 @@ Für die Entwicklung lässt sich ein lokaler Checkout einbinden:
 ### Nodes
 
 - **mercedes-account** (Konfigurations-Node): Region, E-Mail und Passwort des
-  Mercedes-me-Kontos. Alle Fahrzeug-Nodes eines Kontos teilen sich eine Verbindung. Das
+  Mercedes-me-Kontos. Alle Nodes eines Kontos teilen sich eine Verbindung. Das
   Zugangstoken liegt unter `mercedes/` im Benutzerverzeichnis von Node-RED, damit nicht
   jeder Neustart eine neue Anmeldung auslöst. Ein Deploy unterbricht die Verbindung nicht,
   solange Region, Zugangsdaten, Zeitzone und Pause gleich bleiben.
@@ -59,15 +59,17 @@ Für die Entwicklung lässt sich ein lokaler Checkout einbinden:
   eine eingehende Nachricht. Ohne VIN verarbeitet der Node alle Fahrzeuge des Kontos.
   Nach einem Deploy sendet er den bekannten Stand einmal von sich aus, außer im Modus
   „nur auf Anfrage".
-  Der Status unter dem Node zeigt Ladestand und Reichweite oder, dass die Verbindung
-  ausgefallen ist. Der Standort des Fahrzeugs gehört nur dann zur Ausgabe, auch zu
-  `msg.attributes`, wenn er im Node eingeschaltet ist.
-
+  Der Status unter dem Node zeigt Ladestand und Reichweite oder, dass und warum die
+  Verbindung ausgefallen ist. Der Standort des Fahrzeugs gehört nur dann zur Ausgabe, auch
+  zu `msg.attributes`, wenn er im Node eingeschaltet ist.
 - **mercedes befehl**: sendet bei jeder eingehenden Nachricht einen Befehl an das
   Fahrzeug und gibt das Ergebnis aus, sobald das Fahrzeug ihn bestätigt hat. Der Wert
   steht im Node oder kommt aus `msg.payload`. Scheitert der Befehl, meldet der Node einen
-  Fehler, den ein Catch-Node abfangen kann. Der Dialog fragt beim Fahrzeug ab, welche
-  Befehle es annimmt, und bietet nur diese zur Auswahl an.
+  Fehler, den ein Catch-Node abfangen kann, und nennt den Grund im Status. Der Dialog
+  fragt beim Fahrzeug ab, welche Befehle es annimmt, und bietet nur diese zur Auswahl an.
+- **mercedes verbindung**: gibt den Zustand der Verbindung aus, wenn er sich ändert, und
+  auf Anfrage. So kann ein Flow zum Beispiel benachrichtigen, wenn die Anmeldung fehlt oder
+  Mercedes die Verbindung sperrt, siehe [Verbindungszustand](#verbindungszustand).
 
 Die Felder von `msg.payload` stehen unten unter [Fahrzeugzustand](#fahrzeugzustand) und
 in der Hilfe des Nodes. Beispiel-Flows liegen im Editor unter
@@ -116,6 +118,23 @@ Lehnt Mercedes die Zugangsdaten ab, sendet der Konto-Node sie bis zum nächsten 
 nicht erneut, damit wiederholte Fehlversuche das Konto nicht sperren. Dasselbe gilt, wenn
 die Antwort auf das Passwort unklar ist. Ist die Anmeldeseite dagegen nur vorübergehend
 nicht erreichbar, etwa während einer Wartung, versucht er es nach fünf Minuten wieder.
+
+### Verbindungszustand
+
+`msg.payload` des Nodes **mercedes verbindung** enthält:
+
+| Feld | Bedeutung |
+|---|---|
+| `state` | `connected`, `error` (letzter Verbindungsversuch gescheitert), `blocked` (HTTP 429), `auth-required` (Anmeldung fehlt oder wurde abgelehnt); auf Anfrage auch `connecting`, solange nach dem Start noch kein Ergebnis feststeht |
+| `ok` | `true`, solange die Verbindung funktioniert; die regelmäßigen Pausen zählen dazu |
+| `error` | Grund der Störung als Text, sonst `null` |
+| `nextAttemptAt` | nächster Verbindungsversuch bei einer Störung, sonst `null` |
+
+`msg.previous` nennt den zuvor gemeldeten Zustand und ist bei der ersten Meldung nach einem
+Start oder Deploy `null`. `error` und `blocked` meldet der Node erst, wenn sie länger als
+die eingestellte Zeit bestehen (Standard: 60 Sekunden), denn kurze Aussetzer behebt die
+Verbindung meist selbst. Eine fehlende Anmeldung und das Ende einer gemeldeten Störung
+kommen sofort.
 
 ### Testinstanz für die Entwicklung
 
@@ -174,7 +193,7 @@ selbst neu an; das ist für `listen` nützlich, falls Mercedes die Verbindung sp
   einer abgelehnten Anmeldung. Eine Sperre (HTTP 429) und ihre Pause laufen über einen
   Deploy weiter; erst ein Neustart von Node-RED versucht es vorher wieder.
 - Sie endet, wenn Node-RED beendet wird oder die Flows angehalten werden, und 30 Sekunden
-  nachdem der letzte Fahrzeug- oder Befehls-Node des Kontos entfernt wurde.
+  nachdem der letzte Node entfernt wurde, der das Konto verwendet.
 - Mercedes lehnt Verbindungen mit HTTP 429 ab, sobald eine Sitzung in 18 verschiedenen
   Stunden (UTC) Verbindungen aufgebaut hat. Mit hinterlegten Zugangsdaten meldet sich die
   Bibliothek dann neu an, was die Sperre in Europa aufhebt. Bleibt die Sperre bestehen

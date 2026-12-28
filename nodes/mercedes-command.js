@@ -1,6 +1,7 @@
 'use strict';
 
 const { COMMAND_NAMES } = require('../lib');
+const { withReason } = require('./common');
 
 const FROM_MESSAGE = 'msg';
 const SEAT_FIELDS = { frontLeft: 'seatFrontLeft', frontRight: 'seatFrontRight', rearLeft: 'seatRearLeft', rearRight: 'seatRearRight' };
@@ -59,7 +60,7 @@ module.exports = function (RED) {
         if (running > 0) return;
         if (info.state === 'auth-required') {
           showsConnection = true;
-          node.status({ fill: 'red', shape: 'ring', text: RED._('mercedes-command.status.auth-required') });
+          node.status({ fill: 'red', shape: 'ring', text: withReason(RED._('mercedes-command.status.auth-required'), info.error) });
         } else if (info.state === 'blocked') {
           showsConnection = true;
           node.status({ fill: 'red', shape: 'ring', text: RED._('mercedes-command.status.blocked') });
@@ -183,7 +184,7 @@ module.exports = function (RED) {
           if (error.code === 'CANCELLED') node.warn(RED._('mercedes-command.errors.cancelled', { command: name }));
           return;
         }
-        finish({ fill: 'red', shape: 'ring', text: RED._('mercedes-command.status.failed') });
+        finish({ fill: 'red', shape: 'ring', text: withReason(RED._('mercedes-command.status.failed'), error.message) });
         done(error);
       }
     });

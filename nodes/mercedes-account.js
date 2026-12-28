@@ -253,7 +253,7 @@ module.exports = function (RED) {
       unusedTimer = setTimeout(session.disconnect, unusedDisconnectMs);
       unusedTimer.unref();
     };
-    // Kommt nach einem Deploy kein Fahrzeug- oder Befehls-Node mehr hinzu, endet die Verbindung.
+    // Kommt nach einem Deploy kein Node mehr hinzu, der das Konto verwendet, endet die Verbindung.
     if (continued) disconnectIfUnused();
 
     const connect = () => {

@@ -1,0 +1,45 @@
+<script type="text/javascript">
+    RED.nodes.registerType('mercedes-connection', {
+        category: 'mercedes',
+        color: '#C7D2DC',
+        icon: 'font-awesome/fa-plug',
+        defaults: {
+            name: { value: '' },
+            account: { value: '', type: 'mercedes-account', required: true },
+            delay: {
+                value: 60,
+                validate: function (value) {
+                    if (value === undefined || value === null || String(value).trim() === '') return true;
+                    return Number(value) >= 0 && Number(value) <= 86400;
+                },
+            },
+        },
+        inputs: 1,
+        outputs: 1,
+        paletteLabel: function () {
+            return this._('mercedes-connection.label.palette');
+        },
+        label: function () {
+            return this.name || this._('mercedes-connection.label.palette');
+        },
+        labelStyle: function () {
+            return this.name ? 'node_label_italic' : '';
+        },
+    });
+</script>
+
+<script type="text/html" data-template-name="mercedes-connection">
+    <div class="form-row">
+        <label for="node-input-name"><i class="fa fa-tag"></i> <span data-i18n="node-red:common.label.name"></span></label>
+        <input type="text" id="node-input-name" data-i18n="[placeholder]node-red:common.label.name">
+    </div>
+    <div class="form-row">
+        <label for="node-input-account"><i class="fa fa-user"></i> <span data-i18n="mercedes-connection.label.account"></span></label>
+        <input type="text" id="node-input-account">
+    </div>
+    <div class="form-row">
+        <label for="node-input-delay"><i class="fa fa-clock-o"></i> <span data-i18n="mercedes-connection.label.delay"></span></label>
+        <input type="number" id="node-input-delay" min="0" max="86400" placeholder="60" style="width: 90px;">
+        <span data-i18n="mercedes-connection.label.seconds"></span>
+    </div>
+</script>

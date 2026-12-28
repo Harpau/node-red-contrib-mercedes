@@ -1,0 +1,21 @@
+{
+    "mercedes-connection": {
+        "label": {
+            "palette": "mercedes connection",
+            "account": "Account",
+            "delay": "Delay",
+            "seconds": "seconds before a disturbance is reported"
+        },
+        "status": {
+            "no-account": "no account",
+            "connecting": "connecting …",
+            "connected": "connected",
+            "error": "connection error",
+            "blocked": "blocked (HTTP 429)",
+            "auth-required": "sign-in required"
+        },
+        "errors": {
+            "blocked": "Mercedes has blocked the connection (HTTP 429)."
+        }
+    }
+}

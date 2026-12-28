@@ -1,0 +1,33 @@
+<script type="text/html" data-help-name="mercedes-connection">
+    <p>Outputs the state of the connection to Mercedes, for example to be notified when a sign-in is required or the connection is blocked.</p>
+    <h3>Input</h3>
+    <p>Every message makes the node output the current state. The properties of the message are kept; <code>msg.payload</code> is replaced.</p>
+    <h3>Output</h3>
+    <dl class="message-properties">
+        <dt>payload.state <span class="property-type">string</span></dt>
+        <dd>The state, see below.</dd>
+        <dt>payload.ok <span class="property-type">boolean</span></dt>
+        <dd><code>true</code> while the connection works.</dd>
+        <dt>payload.error <span class="property-type">string</span></dt>
+        <dd>The reason for the disturbance as text (in German); <code>null</code> without a disturbance.</dd>
+        <dt>payload.nextAttemptAt <span class="property-type">string</span></dt>
+        <dd>During a disturbance, the next connection attempt as an ISO time; <code>null</code> if none is scheduled or one is in progress.</dd>
+        <dt>previous <span class="property-type">string</span></dt>
+        <dd>The state reported before, <code>null</code> for the first report. Missing in messages sent on request.</dd>
+        <dt>topic <span class="property-type">string</span></dt>
+        <dd>The name of the account node, unless the incoming message has its own topic.</dd>
+    </dl>
+    <h3>States</h3>
+    <dl class="message-properties">
+        <dt>connected</dt><dd>The connection works. This includes the regular pauses while the vehicle is asleep.</dd>
+        <dt>error</dt><dd>The last connection attempt failed. The next one follows automatically.</dd>
+        <dt>blocked</dt><dd>Mercedes rejects the connection with HTTP 429. The next attempt follows automatically here as well, after a longer block only after about six hours.</dd>
+        <dt>auth-required</dt><dd>The sign-in is missing or was rejected. Usually the credentials in the account node need to be checked.</dd>
+        <dt>connecting</dt><dd>There is no result yet since the start. Only occurs in messages sent on request.</dd>
+    </dl>
+    <h3>Details</h3>
+    <p>The node sends by itself when the state changes, and once after a start or deploy as soon as the state is known. If you only need changes, drop messages with <code>msg.previous</code> equal to <code>null</code>.</p>
+    <p>The <b>delay</b> controls how long <code>error</code> and <code>blocked</code> must last before the node reports them; if left empty, 60 seconds. The connection usually recovers from short interruptions by itself, for example from a block by signing in again. With 0, every disturbance is reported immediately. A missing sign-in and the end of a reported disturbance are always reported immediately.</p>
+    <p>The node status shows the state without this delay.</p>
+    <p>Like the other nodes, this one keeps the connection of the account open.</p>
+</script>

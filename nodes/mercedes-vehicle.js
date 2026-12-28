@@ -1,5 +1,7 @@
 'use strict';
 
+const { createAfterStart, withReason } = require('./common');
+
 // Felder des Fahrzeugzustands, deren Änderung eine neue Nachricht auslöst.
 // Zeitstempel und die verbleibenden Minuten zählen nicht dazu.
 const COMPARED_FIELDS = [
@@ -67,22 +69,7 @@ const OUTPUT_MODES = ['change', 'update', 'request'];
 const HEALTHY_STATES = new Set(['connected', 'waiting', 'connecting']);
 
 module.exports = function (RED) {
-  // Ein gemeinsamer Listener für alle Nodes, die auf das Ende eines Deploys warten
-  const waitingForStart = new Set();
-  let listening = false;
-  function afterStart(callback) {
-    if (!listening) {
-      listening = true;
-      RED.events.once('flows:started', () => {
-        listening = false;
-        const callbacks = [...waitingForStart];
-        waitingForStart.clear();
-        for (const run of callbacks) run();
-      });
-    }
-    waitingForStart.add(callback);
-    return () => waitingForStart.delete(callback);
-  }
+  const afterStart = createAfterStart(RED);
 
   /**
    * Gibt den Zustand eines Fahrzeugs aus: bei Änderungen, bei jedem Update
@@ -132,12 +119,12 @@ module.exports = function (RED) {
     function updateStatus() {
       let status;
       if (connection.state === 'auth-required') {
-        status = { fill: 'red', shape: 'ring', text: RED._('mercedes-vehicle.status.auth-required') };
+        status = { fill: 'red', shape: 'ring', text: withReason(RED._('mercedes-vehicle.status.auth-required'), connection.error) };
       } else if (connection.state === 'blocked') {
         status = { fill: 'red', shape: 'ring', text: RED._('mercedes-vehicle.status.blocked') };
       } else if (connection.error && connection.state !== 'connected') {
         // Der letzte Verbindungsversuch ist gescheitert; die Werte wären veraltet.
-        status = { fill: 'yellow', shape: 'ring', text: RED._('mercedes-vehicle.status.error') };
+        status = { fill: 'yellow', shape: 'ring', text: withReason(RED._('mercedes-vehicle.status.error'), connection.error) };
       } else if (latest && HEALTHY_STATES.has(connection.state)) {
         status = { fill: 'green', shape: 'dot', text: describe(latest) };
       } else if (connection.state === 'stopped') {
