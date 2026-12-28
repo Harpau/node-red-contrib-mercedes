@@ -151,6 +151,29 @@ test('ausgelassene Standardwerte werden nur bei gültigem Status ergänzt', () =
   assert.equal(state.value('gibtEsNicht'), null);
 });
 
+test('eine getrennte Datenverbindung fehlt als Standardwert und bleibt nicht auf verbunden stehen', () => {
+  // mbapi2020 8387920: Beide Enums lassen ihren Wert 0 auf der Leitung weg.
+  const state = stateFrom({
+    fin_or_vin: VIN,
+    full_update: true,
+    vehicle_data_connection_state: { value: 'VEHICLE_DATA_CONNECTION_STATE_CONNECTED', metadata: meta() },
+    tcu_connection_state_low_channel: { value: 'TCU_CONNECTION_STATE_LOW_CHANNEL_RECONNECTED', metadata: meta() },
+  });
+  assert.equal(state.label('vehicleDataConnectionState'), 'CONNECTED');
+
+  const changed = state.applyStatus({
+    fin_or_vin: VIN,
+    vehicle_data_connection_state: { metadata: meta() },
+    tcu_connection_state_low_channel: { metadata: meta() },
+  });
+
+  assert.deepEqual(changed.sort(), ['tcuConnectionStateLowChannel', 'vehicleDataConnectionState']);
+  assert.equal(state.value('vehicleDataConnectionState'), 'VEHICLE_DATA_CONNECTION_STATE_DISCONNECTED');
+  assert.equal(state.label('vehicleDataConnectionState'), 'DISCONNECTED');
+  assert.equal(state.value('tcuConnectionStateLowChannel'), 'TCU_CONNECTION_STATE_LOW_CHANNEL_UNKNOWN');
+  assert.equal(summarize(state).awake, false);
+});
+
 test('Teilupdates ergänzen den Stand und melden nur echte Änderungen', () => {
   const state = stateFrom(idleStatusUpdate());
 

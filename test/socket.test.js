@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { MercedesSocket, STATE } = require('../lib/socket');
 const { MercedesClient } = require('../lib/client');
+const { VehicleState } = require('../lib/vehicle-state');
 const { AppProfile } = require('../lib/app-profile');
 const { AuthError } = require('../lib/errors');
 const { PushMessage } = require('../lib/proto');
@@ -224,6 +225,33 @@ test('bei HTTP 429 wird neu angemeldet und danach wieder verbunden', async (t) =
   assert.equal(auth.reloginCalls, 1);
   // Der zweite Handshake verwendet das neue Token.
   assert.equal(server.handshakes[1].authorization, 'access-2');
+});
+
+test('nach einer kurzen Sperre bleibt die neue Verbindung offen und behält die Sitzung', async (t) => {
+  // mbapi2020 32b0fc1: Dort schloss ein Neuladen nach jeder Sperre die eben aufgebaute
+  // Verbindung und öffnete eine mit neuer Sitzungs-ID. Hier gibt es kein solches Neuladen.
+  const server = await createSocketServer((request, count) => (count === 1 ? 429 : true));
+  const auth = createAuthStub({ canRelogin: true });
+  const { socket } = createSocket(server, { auth });
+  t.after(async () => {
+    await socket.stop();
+    await server.close();
+  });
+  const closes = [];
+  socket.on('close', (info) => closes.push(info));
+
+  socket.start();
+  await waitFor(() => socket.isConnected, { label: 'verbunden nach Sperre' });
+  server.connections.at(-1).send(encodePush({ vepUpdates: { sequence_number: 1 } }));
+  await new Promise((resolve) => setTimeout(resolve, 150));
+
+  assert.ok(socket.isConnected);
+  assert.equal(server.handshakes.length, 2);
+  assert.deepEqual(closes, []);
+  assert.deepEqual(
+    server.handshakes.map((headers) => headers['app-session-id']),
+    ['SESSION-1', 'SESSION-1'],
+  );
 });
 
 test('bleibt die Sperre bestehen, folgt nach wenigen Versuchen die lange Pause', async (t) => {
@@ -451,4 +479,34 @@ test('MercedesClient meldet Nachrichten als einfache Objekte und verfolgt die Z�
   assert.deepEqual(vehicles[1].changedKeys, ['ignitionstate']);
   assert.equal(vehicles[1].ev.soc, 80);
   assert.equal(vehicles[1].ev.ignition, 'LOCK');
+});
+
+test('die Zündung zählt in beiden Formaten, ein Fahrzeug ohne Datenverbindung zählt als aus', () => {
+  // mbapi2020 44b0e1f: Das neue Format meldet die Zündung anders als das alte, und ein Fahrzeug,
+  // das die Verbindung verliert, meldet das Ausschalten nie.
+  const client = new MercedesClient({ fetchImpl: configFetch() });
+  const meta = (status) => ({ timestamp: { seconds: 1797350000 }, ...(status ? { status } : {}) });
+  const status = (attributes) => {
+    const state = new VehicleState('VIN00000000000001');
+    state.applyStatus({ fin_or_vin: 'VIN00000000000001', full_update: true, ...attributes });
+    client.vehicles.set('VIN00000000000001', state);
+    return client.isAnyIgnitionOn();
+  };
+  const ignitionOn = { ignitionstate: { value: 'IGNITIONSTATE_ON', metadata: meta() } };
+
+  assert.equal(status(ignitionOn), true);
+  assert.equal(status({ ...ignitionOn, vehicle_data_connection_state: { value: 'VEHICLE_DATA_CONNECTION_STATE_CONNECTED', metadata: meta() } }), true);
+  // DISCONNECTED ist der erste Enum-Wert und fehlt deshalb auf der Leitung.
+  assert.equal(status({ ...ignitionOn, vehicle_data_connection_state: { metadata: meta() } }), false);
+  // Ohne gültigen Verbindungszustand zählt allein die Zündung.
+  assert.equal(status({ ...ignitionOn, vehicle_data_connection_state: { metadata: meta('VALUE_NOT_RECEIVED') } }), true);
+  assert.equal(status({ ignitionstate: { metadata: meta() } }), false);
+
+  const vep = new VehicleState('VIN00000000000001');
+  vep.applyVep({
+    full_update: true,
+    attributes: { ignitionstate: { int_value: 4 }, vehicleDataConnectionState: { int_value: 0 } },
+  });
+  client.vehicles.set('VIN00000000000001', vep);
+  assert.equal(client.isAnyIgnitionOn(), false);
 });

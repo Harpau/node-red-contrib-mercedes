@@ -90,6 +90,11 @@
       "note": "Anmeldung in China; wird bewusst nicht unterstützt"
     },
     {
+      "pattern": "custom_components/mbapi2020/event_log.py",
+      "category": "ignore",
+      "note": "Verlauf von Verbindungs-, Anfrage-, Token- und Befehlsereignissen für den Diagnosebericht von Home Assistant; in diesem Projekt nicht umgesetzt. Neue Aufrufe in client.py, oauth.py, webapi.py und websocket.py, die nur dorthin schreiben, betreffen dieses Projekt ebenfalls nicht"
+    },
+    {
       "pattern": "custom_components/mbapi2020/proto_diag.py",
       "category": "ignore",
       "note": "Diagnose unbekannter Protobuf-Felder; in diesem Projekt nicht umgesetzt"

@@ -677,6 +677,21 @@ test('Begrenzung der Ladeleistung und ihre Gründe', () => {
   assert.equal(unknown.chargingRestrictions, null);
 });
 
+test('Enum-Werte, die das Schema nicht kennt, kommen als Zahl und brechen nichts', () => {
+  // mbapi2020 a748667: Dort ging die ganze Nachricht verloren, wenn ein solcher Wert als Text behandelt wurde.
+  const state = stateFrom(
+    parkedUpdate({
+      charging_power_restriction: valid(['CHARGING_POWER_RESTRICTION_ECO_CHARGING_ACTIVE', 99]),
+      temperature_points: valid([
+        { temperature: { value: 22, unit: 'CELSIUS' } },
+        { zone: 42, temperature: { value: 19, unit: 'CELSIUS' } },
+      ]),
+    }),
+  );
+  assert.deepEqual(summarizeCharging(state).chargingRestrictions, ['ECO_CHARGING_ACTIVE', '99']);
+  assert.deepEqual(summarizeDetails(state).targetTemperature, { frontLeft: 22, 42: 19 });
+});
+
 test('ein Ladefehler wird mit Namen gemeldet', () => {
   const error = (value) => summarizeCharging(stateFrom(parkedUpdate({ charging_error_details: value }))).chargingError;
 

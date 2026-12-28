@@ -295,6 +295,80 @@ test('Ladegrenze setzen: kann das Fahrzeug sie nicht je Programm setzen, wird da
   assert.deepEqual(requests.map((request) => request.command), Array(3).fill('charging_configure'));
 });
 
+test('Ladegrenze setzen: geprüft wird gegen den Bereich des Befehls, der gesendet wird', async (t) => {
+  // mbapi2020 de2031a: charging_configure nimmt ohne eigene Angabe 0 bis 100 % in Einerschritten.
+  const { client, requests } = await setup(t, {
+    commandCapabilities: capabilities({ CHARGING_CONFIGURE: { isAvailable: true } }),
+  });
+
+  await client.executeCommand(VIN, 'maxSoc', { value: 85 });
+  assert.equal(requests[0].command, 'charging_configure');
+  assert.deepEqual(requests[0].charging_configure, { max_soc: { value: 85 } });
+  await rejectsWith(client.executeCommand(VIN, 'maxSoc', { value: 101 }), 'INVALID', /0 bis 100 %\./);
+  // Mit genanntem Programm geht charge_program_configure hinaus, mit dessen Bereich.
+  await rejectsWith(client.executeCommand(VIN, 'maxSoc', { value: 85, program: 'HOME' }), 'INVALID', /Schritten von 10/);
+  assert.equal(requests.length, 1);
+
+  assert.deepEqual((await client.describeCommands(VIN)).options.maxSoc, { min: 0, max: 100, step: 1 });
+});
+
+test('Ladegrenze setzen: nennt charging_configure einen eigenen Bereich, gilt dieser', async (t) => {
+  const { client, requests } = await setup(t, {
+    commandCapabilities: capabilities({
+      CHARGING_CONFIGURE: {
+        isAvailable: true,
+        parameters: [{ parameterName: 'CHARGING_MAX_SOC', minValue: 20, maxValue: 100, steps: 5 }],
+      },
+    }),
+  });
+
+  await rejectsWith(client.executeCommand(VIN, 'maxSoc', { value: 15 }), 'INVALID', /20 bis 100 % in Schritten von 5/);
+  await rejectsWith(client.executeCommand(VIN, 'maxSoc', { value: 27 }), 'INVALID');
+  await client.executeCommand(VIN, 'maxSoc', { value: 25 });
+  assert.deepEqual(requests.map((request) => request.charging_configure), [{ max_soc: { value: 25 } }]);
+});
+
+test('Ladegrenze setzen: die Grenzen, die das Fahrzeug meldet, engen den Bereich ein', async (t) => {
+  const { client, requests, sendState } = await setup(t);
+  await sendState(
+    idleState({
+      max_soc_lower_limit: { value: 60, metadata: meta },
+      max_soc_upper_limit: { value: 90, metadata: meta },
+    }),
+  );
+
+  await rejectsWith(client.executeCommand(VIN, 'maxSoc', { value: 50 }), 'INVALID', /60 bis 90 % in Schritten von 10/);
+  await rejectsWith(client.executeCommand(VIN, 'maxSoc', { value: 100 }), 'INVALID');
+  await rejectsWith(client.executeCommand(VIN, 'chargeProgram', { program: 'HOME', maxSoc: 100 }), 'INVALID');
+  assert.equal(requests.length, 0);
+
+  await client.executeCommand(VIN, 'maxSoc', { value: 90 });
+  assert.deepEqual(requests[0].charge_program_configure, { max_soc: { value: 90 } });
+  assert.deepEqual((await client.describeCommands(VIN)).options.maxSoc, { min: 60, max: 90, step: 10 });
+});
+
+test('Ladegrenze setzen: Grenzen, die den Bereich leeren würden, bleiben unbeachtet', async (t) => {
+  const { client, requests, sendState } = await setup(t);
+  await sendState(
+    idleState({
+      max_soc_lower_limit: { value: 95, metadata: meta },
+      // Ein ungültiger Wert zählt nicht.
+      max_soc_upper_limit: { value: 40, metadata: { ...meta, status: 'VALUE_INVALID' } },
+    }),
+  );
+  assert.deepEqual((await client.describeCommands(VIN)).options.maxSoc, { min: 95, max: 100, step: 10 });
+
+  await sendState(
+    idleState({
+      max_soc_lower_limit: { value: 95, metadata: meta },
+      max_soc_upper_limit: { value: 60, metadata: meta },
+    }),
+  );
+  assert.deepEqual((await client.describeCommands(VIN)).options.maxSoc, { min: 50, max: 100, step: 10 });
+  await client.executeCommand(VIN, 'maxSoc', { value: 50 });
+  assert.equal(requests.length, 1);
+});
+
 test('Ladeprogramm wählen: ohne bekannten Zustand geht der Befehl nur mit Ladegrenze hinaus', async (t) => {
   const { client, requests, sendState } = await setup(t);
 

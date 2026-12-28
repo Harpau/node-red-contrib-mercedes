@@ -159,6 +159,48 @@ test('login meldet eine Drosselung als RateLimitedError', async () => {
   });
 });
 
+test('Drosselung, Serverfehler und Netzwerkfehler gelten in jedem Schritt nicht als falsches Passwort', async () => {
+  // mbapi2020 c93d5e7: Dort meldete der Login jede Störung als falsche Zugangsdaten.
+  const legal = {
+    'POST /ciam/auth/login/pass': () => ({
+      status: 200,
+      body: { result: 'GOTO_LOGIN_LEGAL_TEXTS', homeCountry: 'DE', consentCountry: 'DE' },
+    }),
+  };
+  const cases = [
+    ['Passwort, HTTP 500', TemporaryError, { 'POST /ciam/auth/login/pass': () => ({ status: 500 }) }],
+    ['Passwort, HTTP 429', RateLimitedError, { 'POST /ciam/auth/login/pass': () => ({ status: 429 }) }],
+    ['Nutzungsbedingungen, HTTP 429', RateLimitedError, { ...legal, 'POST /ciam/auth/toas/saveLoginConsent': () => ({ status: 429 }) }],
+    ['Nutzungsbedingungen, HTTP 500', TemporaryError, { ...legal, 'POST /ciam/auth/toas/saveLoginConsent': () => ({ status: 500 }) }],
+    ['Abschluss, HTTP 429', RateLimitedError, { [`POST ${RESUME_PATH}`]: () => ({ status: 429 }) }],
+    ['Token, HTTP 429', RateLimitedError, { 'POST /as/token.oauth2': () => ({ status: 429 }) }],
+    ['Token, HTTP 500', TemporaryError, { 'POST /as/token.oauth2': () => ({ status: 500 }) }],
+    [
+      'Netzwerkfehler',
+      TemporaryError,
+      {
+        'POST /ciam/auth/login/pass': () => {
+          throw new TypeError('fetch failed', { cause: { code: 'ECONNRESET' } });
+        },
+      },
+    ],
+  ];
+  for (const [name, expected, overrides] of cases) {
+    const fetchImpl = createLoginServer(overrides);
+    const auth = createAuth(fetchImpl, {
+      acceptLegalTerms: true,
+      credentials: async () => ({ email: 'user@example.com', password: 'geheim' }),
+    });
+    await assert.rejects(auth.relogin(), (error) => {
+      assert.ok(error instanceof expected, `${name}: ${error}`);
+      assert.ok(!(error instanceof AuthError), name);
+      return true;
+    });
+    // Die automatische Anmeldung bleibt möglich, weil die Zugangsdaten nicht abgelehnt wurden.
+    assert.equal(auth._loginRejected, null, name);
+  }
+});
+
 test('getAccessToken liefert ein gültiges Token ohne Netzwerkzugriff', async () => {
   const fetchImpl = createLoginServer();
   const auth = createAuth(fetchImpl, { tokenStore: createMemoryStore({ deviceGuid: 'd', token: createToken() }) });

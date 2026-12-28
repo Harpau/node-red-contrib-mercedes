@@ -92,8 +92,12 @@ in der Hilfe des Nodes. Beispiel-Flows liegen im Editor unter
 Welche Befehle und Werte ein Fahrzeug annimmt, nennt es selbst. Der Dialog des
 Befehls-Nodes fragt das zur eingetragenen VIN ab und bietet nur diese Befehle, Programme
 und Temperaturzonen an; dafür muss das Konto übernommen (deployt) sein. Unabhängig davon
-prüfen die Nodes jeden Befehl vor dem Senden. Bei der Ladegrenze sind es meist 50 bis
-100 % in Zehnerschritten. Auf die Bestätigung wird bis zu zwei Minuten gewartet; bleibt sie
+prüfen die Nodes jeden Befehl vor dem Senden. Bei der Ladegrenze gilt der Bereich, den das
+Fahrzeug für den Befehl nennt, der gesendet wird; ohne Angabe sind es 50 bis 100 % in
+Zehnerschritten, bei Fahrzeugen mit dem Befehl `charging_configure` 0 bis 100 % in
+Einerschritten. Meldet das Fahrzeug eine eigene untere oder obere Grenze für die Ladegrenze,
+engt sie den Bereich ein. Diese Regel folgt mbapi2020 und ist an einem Fahrzeug mit
+`charging_configure` nicht erprobt. Auf die Bestätigung wird bis zu zwei Minuten gewartet; bleibt sie
 aus, kann der Befehl trotzdem noch ausgeführt werden.
 
 Je Fahrzeug läuft immer nur ein Befehl. Weitere warten und folgen in der Reihenfolge, in der
@@ -163,7 +167,9 @@ selbst neu an; das ist für `listen` nützlich, falls Mercedes die Verbindung sp
 
 - Kommt 30 Sekunden lang keine Nachricht, wird die Verbindung getrennt und nach
   60 Sekunden wieder aufgebaut. Bei eingeschalteter Zündung bleibt sie offen. So verhält
-  sich auch mbapi2020.
+  sich auch mbapi2020. Meldet das Fahrzeug, dass es seine eigene Datenverbindung verloren
+  hat, zählt die Zündung als aus, weil es das Ausschalten dann nicht mehr melden kann
+  (aus mbapi2020 übernommen, an einem Fahrzeug nicht erprobt).
 - Auf einer offenen, stillen Verbindung sendet die Bibliothek alle 32 Sekunden einen Ping.
   Bleibt einer bis zum nächsten unbeantwortet, baut sie die Verbindung neu auf. Das setzt
   voraus, dass der Server zuvor schon einen Ping beantwortet hat; ob Mercedes das tut, ist
