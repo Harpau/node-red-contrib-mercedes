@@ -84,8 +84,11 @@ Nicht übernommen wird:
    über eine Verbindung, weil Mercedes viele Verbindungen mit HTTP 429 sperrt.
 4. **Stil wie im umgebenden Code:** Kommentare und Meldungen auf Deutsch, Bezeichner auf
    Englisch, keine neuen Abhängigkeiten.
-5. **README mitführen,** wo sich das beschriebene Verhalten ändert. Was nur anhand von
-   mbapi2020 nachgebildet und nicht an einem Fahrzeug erprobt ist, wird dort so benannt.
+5. **Dokumentation mitführen,** wo sich das beschriebene Verhalten ändert: die Referenz,
+   englisch in [reference.md](reference.md) und deutsch in [reference.de.md](reference.de.md),
+   die README ebenso, sofern sie es erwähnt ([README.md](../README.md) und
+   [README.de.md](README.de.md)). Was nur anhand von mbapi2020 nachgebildet und nicht an einem
+   Fahrzeug erprobt ist, wird dort so benannt.
 6. **Im Zweifel nicht übernehmen,** sondern als offene Frage beschreiben.
 7. **Einheiten:** Der Wert eines Attributs (`value`) ist metrisch, die Einheit gehört nur zum
    Anzeigetext. mbapi2020 zeigt meist den Anzeigetext, dieses Projekt rechnet mit dem Wert,

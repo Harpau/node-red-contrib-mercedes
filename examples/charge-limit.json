@@ -2,8 +2,8 @@
     {
         "id": "mercedes-command-tab",
         "type": "tab",
-        "label": "Mercedes Ladegrenze",
-        "info": "Setzt die Ladegrenze auf den Wert der Inject-Nodes und zeigt das Ergebnis.\n\nVor dem Deploy im Konto-Node E-Mail und Passwort eintragen."
+        "label": "Mercedes charge limit",
+        "info": "Sets the charge limit to the value of the inject nodes and shows the result.\n\nEnter e-mail and password in the account node before deploying."
     },
     {
         "id": "mercedes-command-account",
@@ -85,7 +85,7 @@
         "id": "mercedes-command-debug",
         "type": "debug",
         "z": "mercedes-command-tab",
-        "name": "Ergebnis",
+        "name": "Result",
         "active": true,
         "tosidebar": true,
         "console": false,
@@ -117,7 +117,7 @@
         "id": "mercedes-command-error",
         "type": "debug",
         "z": "mercedes-command-tab",
-        "name": "Fehler",
+        "name": "Error",
         "active": true,
         "tosidebar": true,
         "console": false,

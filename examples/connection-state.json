@@ -2,8 +2,8 @@
     {
         "id": "mercedes-connection-tab",
         "type": "tab",
-        "label": "Mercedes Verbindung",
-        "info": "Meldet, wenn die Anmeldung fehlt oder Mercedes die Verbindung sperrt, und wenn die Verbindung danach wieder funktioniert.\n\nStatt der Debug-Nodes lässt sich zum Beispiel ein Node für Push-Nachrichten anschließen. Vor dem Deploy im Konto-Node E-Mail und Passwort eintragen."
+        "label": "Mercedes connection",
+        "info": "Reports when the sign-in is missing or Mercedes blocks the connection, and when the connection works again.\n\nInstead of the debug nodes you can connect a node for push notifications, for example. Enter e-mail and password in the account node before deploying."
     },
     {
         "id": "mercedes-connection-account",
@@ -17,7 +17,7 @@
         "id": "mercedes-connection-inject",
         "type": "inject",
         "z": "mercedes-connection-tab",
-        "name": "Zustand abfragen",
+        "name": "Request state",
         "props": [{ "p": "payload" }],
         "repeat": "",
         "crontab": "",
@@ -45,7 +45,7 @@
         "id": "mercedes-connection-switch",
         "type": "switch",
         "z": "mercedes-connection-tab",
-        "name": "Zustand",
+        "name": "State",
         "property": "payload.state",
         "propertyType": "msg",
         "rules": [
@@ -64,7 +64,7 @@
         "id": "mercedes-connection-login",
         "type": "debug",
         "z": "mercedes-connection-tab",
-        "name": "Anmeldung nötig",
+        "name": "Sign-in required",
         "active": true,
         "tosidebar": true,
         "console": false,
@@ -79,7 +79,7 @@
         "id": "mercedes-connection-blocked",
         "type": "debug",
         "z": "mercedes-connection-tab",
-        "name": "gesperrt",
+        "name": "Blocked",
         "active": true,
         "tosidebar": true,
         "console": false,
@@ -94,7 +94,7 @@
         "id": "mercedes-connection-other",
         "type": "debug",
         "z": "mercedes-connection-tab",
-        "name": "verbunden oder Fehler",
+        "name": "Connected or error",
         "active": true,
         "tosidebar": true,
         "console": false,

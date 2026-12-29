@@ -2,8 +2,8 @@
     {
         "id": "mercedes-example-tab",
         "type": "tab",
-        "label": "Mercedes",
-        "info": "Gibt den Zustand des Fahrzeugs aus, sobald sich ein Wert ändert, und auf Knopfdruck.\n\nVor dem Deploy im Konto-Node E-Mail und Passwort eintragen."
+        "label": "Mercedes vehicle state",
+        "info": "Outputs the state of the vehicle whenever a value changes, and at the push of a button.\n\nEnter e-mail and password in the account node before deploying."
     },
     {
         "id": "mercedes-example-account",
@@ -17,7 +17,7 @@
         "id": "mercedes-example-inject",
         "type": "inject",
         "z": "mercedes-example-tab",
-        "name": "Zustand abfragen",
+        "name": "Request state",
         "props": [{ "p": "payload" }],
         "repeat": "",
         "crontab": "",
@@ -47,7 +47,7 @@
         "id": "mercedes-example-debug",
         "type": "debug",
         "z": "mercedes-example-tab",
-        "name": "Fahrzeug",
+        "name": "Vehicle",
         "active": true,
         "tosidebar": true,
         "console": false,
