@@ -9,7 +9,7 @@
         <dt>Time zone <span class="property-type">optional</span></dt>
         <dd>Older models report the end of charging as a wall-clock time. Set the vehicle's time zone here, e.g. <code>Europe/Berlin</code>, if Node-RED runs in a different one (for example in a container using UTC).</dd>
         <dt>Pause</dt>
-        <dd>While the vehicle is idle, the connection is closed after 30 seconds without data and opened again after this pause. With the ignition on it stays open.</dd>
+        <dd>While the vehicle is idle, the connection is closed after 30 seconds without data and opened again after this pause. With the ignition on it stays open, unless the vehicle reports that it has lost its own data connection.</dd>
     </dl>
     <h3>Details</h3>
     <p>The node uses the interface of the Mercedes-Benz app. It is unofficial and undocumented, can change at any time, and Mercedes-Benz may block accounts that use it.</p>

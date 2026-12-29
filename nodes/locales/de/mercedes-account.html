@@ -9,7 +9,7 @@
         <dt>Zeitzone <span class="property-type">optional</span></dt>
         <dd>Ältere Modelle melden das Ladeende als Uhrzeit. Hier steht die Zeitzone des Fahrzeugs, z. B. <code>Europe/Berlin</code>, falls Node-RED in einer anderen läuft (etwa in einem Container mit UTC).</dd>
         <dt>Pause</dt>
-        <dd>Solange das Fahrzeug ruht, wird die Verbindung nach 30 Sekunden ohne Daten getrennt und nach dieser Pause wieder aufgebaut. Bei eingeschalteter Zündung bleibt sie offen.</dd>
+        <dd>Solange das Fahrzeug ruht, wird die Verbindung nach 30 Sekunden ohne Daten getrennt und nach dieser Pause wieder aufgebaut. Bei eingeschalteter Zündung bleibt sie offen, außer das Fahrzeug meldet, dass es seine eigene Datenverbindung verloren hat.</dd>
     </dl>
     <h3>Details</h3>
     <p>Der Node nutzt die Schnittstelle der Mercedes-Benz-App. Sie ist inoffiziell und nicht dokumentiert, kann sich jederzeit ändern, und Mercedes-Benz kann Konten sperren, die sie verwenden.</p>

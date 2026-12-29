@@ -143,10 +143,6 @@
                     restrict($('#node-input-zone'), allZones, options.temperature && options.temperature.zones);
                     $('.mercedes-command-row-autoUnlock').toggleClass('mercedes-command-unavailable', options.autoUnlock === false);
 
-                    const maxSoc = options.maxSoc;
-                    $('#mercedes-command-range-maxSoc').text(
-                        maxSoc ? node._('mercedes-command.range.max-soc', maxSoc) : '',
-                    );
                     $('#mercedes-command-range-temperature').text(
                         options.temperature ? node._('mercedes-command.range.temperature', options.temperature) : '',
                     );
@@ -169,6 +165,15 @@
                     });
                     supported = result;
                     updateRows();
+                    updateMaxSocRange();
+                }
+
+                // Mit einem Ladeprogramm gilt für die Ladegrenze oft ein anderer Bereich als ohne.
+                function updateMaxSocRange() {
+                    const options = (supported && supported.options) || {};
+                    const withProgram = select.val() === 'chargeProgram' || $('#node-input-program').val();
+                    const range = (withProgram && options.programMaxSoc) || options.maxSoc;
+                    $('#mercedes-command-range-maxSoc').text(range ? node._('mercedes-command.range.max-soc', range) : '');
                 }
 
                 // Beschränkt eine Auswahlliste auf die erlaubten Werte; der leere und der gewählte Eintrag bleiben.
@@ -232,8 +237,10 @@
                         });
                 }
 
+                $('#node-input-program').on('change', updateMaxSocRange);
                 select.on('change', function () {
                     updateRows();
+                    updateMaxSocRange();
                     if (supported) {
                         const flash = supported.options && supported.options.flashLights;
                         $('#mercedes-command-range-duration').text(
