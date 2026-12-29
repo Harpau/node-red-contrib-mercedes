@@ -5,13 +5,13 @@
     <h3>Ausgang</h3>
     <dl class="message-properties">
         <dt>payload <span class="property-type">object</span></dt>
-        <dd>Der Fahrzeugzustand, siehe unten. Werte, die das Fahrzeug nicht meldet, sind <code>null</code>.</dd>
+        <dd>Der Fahrzeugzustand, siehe unten. Werte, die das Fahrzeug nicht meldet, sind <code>null</code>. Alle Werte sind metrisch, gleich welche Einheiten in der Mercedes-App eingestellt sind.</dd>
         <dt>topic <span class="property-type">string</span></dt>
         <dd>Die VIN, sofern die eingehende Nachricht kein eigenes Topic hat.</dd>
         <dt>changed <span class="property-type">array</span></dt>
         <dd>Die Namen der Felder, die sich seit der letzten Nachricht geändert haben. Fehlt bei Nachrichten auf Anfrage.</dd>
         <dt class="optional">attributes <span class="property-type">object</span></dt>
-        <dd>Alle Attribute, die das Fahrzeug meldet, jeweils als <code>{value, status, timestamp, unit, displayValue}</code>. Nur wenn eingeschaltet. Der Standort ist nur dabei, wenn auch er eingeschaltet ist.</dd>
+        <dd>Alle Attribute, die das Fahrzeug meldet, jeweils als <code>{value, status, timestamp, unit, displayValue}</code>. Die Einheit gehört zum Anzeigetext <code>displayValue</code>; <code>value</code> ist metrisch, etwa in Kilometern oder Kilopascal. Nur wenn eingeschaltet. Der Standort ist nur dabei, wenn auch er eingeschaltet ist.</dd>
     </dl>
     <h3>Fahrzeugzustand</h3>
     <dl class="message-properties">

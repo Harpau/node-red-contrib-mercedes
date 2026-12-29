@@ -15,11 +15,15 @@ const VIN = 'TESTVIN0000000001';
 const CORNERS = ['frontLeft', 'frontRight', 'rearLeft', 'rearRight'];
 
 const meta = (status) => ({ timestamp: { seconds: 1797350000 }, ...(status ? { status } : {}) });
-/** Gültiges Attribut. Ohne Wert steht es für den Standardwert, den proto3 nicht überträgt. */
-const valid = (value, unit) => ({
+/**
+ * Gültiges Attribut. Ohne Wert steht es für den Standardwert, den proto3 nicht überträgt.
+ * Die Einheit gehört zum Anzeigetext, nicht zum Wert.
+ */
+const valid = (value, unit, displayValue) => ({
   ...(value === undefined ? {} : { value }),
   metadata: meta(),
   ...(unit ? { unit } : {}),
+  ...(displayValue === undefined ? {} : { display_value: displayValue }),
 });
 const missing = (status = 'VALUE_NOT_AVAILABLE') => ({ metadata: meta(status) });
 
@@ -384,7 +388,7 @@ test('altes Format: Zahlen und Wahrheitswerte ergeben dieselben Namen', () => {
     theftAlarmActive: { bool_value: false },
     lastTheftWarning: { int_value: 1790000000 },
     lastTheftWarningReason: { int_value: 0 },
-    tirepressureFrontLeft: { double_value: 36.3, pressure_unit: 'PSI' },
+    tirepressureFrontLeft: { double_value: 250, pressure_unit: 'PSI', display_value: '36.3' },
     tirewarningsrdk: { int_value: 2 },
     warningwashwater: { bool_value: true },
     warningbrakefluid: { bool_value: false },
@@ -398,7 +402,7 @@ test('altes Format: Zahlen und Wahrheitswerte ergeben dieselben Namen', () => {
     departureTimeMode: { int_value: 1 },
     interiorProtectionSensorStatus: { int_value: 1 },
     towProtectionSensorStatus: { int_value: 0 },
-    serviceintervaldistance: { int_value: 5000, distance_unit: 'MILES' },
+    serviceintervaldistance: { int_value: 5000, distance_unit: 'MILES', display_value: '3107' },
     chargingPowerEcoLimit: { int_value: 7 },
     chargingErrorDetails: { int_value: 18 },
   });
@@ -429,7 +433,7 @@ test('altes Format: Zahlen und Wahrheitswerte ergeben dieselben Namen', () => {
   assert.equal(result.interiorProtectionActive, false);
   assert.equal(result.towProtectionSelected, true);
   assert.equal(result.towProtectionActive, false);
-  assert.equal(result.serviceKm, 8047);
+  assert.equal(result.serviceKm, 5000);
   const charging = summarizeCharging(state);
   assert.equal(charging.chargingPowerLimitKw, 7);
   assert.equal(charging.chargingError, 'REPLUG_CHARGING_CABLE');
@@ -515,7 +519,12 @@ test('Zieltemperaturen je Zone in Grad Celsius', () => {
     frontLeft: 22,
     rear2Left: 18.5,
   });
-  // Fahrenheit wird umgerechnet und auf halbe Grad gerundet.
+  // Zeigt die App Fahrenheit an, bleibt ein Wert in Celsius unverändert.
+  assert.deepEqual(
+    temperatures(valid([point('FRONT_RIGHT', 21.5, { unit: 'FAHRENHEIT', display_value: '71' })])),
+    { frontRight: 21.5 },
+  );
+  // Kommt der Wert selbst in Fahrenheit, wird er umgerechnet und auf halbe Grad gerundet.
   assert.deepEqual(temperatures(valid([point('FRONT_RIGHT', 71, { unit: 'FAHRENHEIT' })])), { frontRight: 21.5 });
   // Eine Zone ohne gültige Temperatur fehlt.
   assert.deepEqual(
@@ -723,7 +732,8 @@ test('Kilometer bis zum Service', () => {
   const serviceKm = (value) => details(parkedUpdate({ serviceintervaldistance: value })).serviceKm;
 
   assert.equal(serviceKm(valid(12000, 'KILOMETERS')), 12000);
-  assert.equal(serviceKm(valid(1000, 'MILES')), 1609);
+  // Der Wert kommt auch dann in Kilometern, wenn die App Meilen anzeigt.
+  assert.equal(serviceKm(valid(1000, 'MILES', '621')), 1000);
   assert.equal(serviceKm(missing('VALUE_INVALID')), null);
 });
 
@@ -738,11 +748,11 @@ test('ohne Alarm gibt es keinen Auslöser und keinen Zeitpunkt', () => {
   assert.equal(details(parkedUpdate({ theft_alarm_active: valid(true) })).alarmActive, true);
 });
 
-test('Reifendruck: Einheiten werden in bar umgerechnet, jede Warnung zählt', () => {
+test('Reifendruck in bar, gleich welche Einheit die App anzeigt; jede Warnung zählt', () => {
   const units = details(
     parkedUpdate({
-      tirepressure_front_left: valid(2.4, 'BAR'),
-      tirepressure_front_right: valid(36.3, 'PSI'),
+      tirepressure_front_left: valid(240, 'BAR', '2.4'),
+      tirepressure_front_right: valid(250, 'PSI', '36.3'),
       tirepressure_rear_left: valid(260),
       tirepressure_rear_right: missing(),
     }),
@@ -793,15 +803,15 @@ test('wach oder im Ruhezustand', () => {
   assert.equal(details(parkedUpdate({ vehicle_data_connection_state: missing() })).awake, null);
 });
 
-test('Fahrtdaten: Meilen und andere Verbrauchseinheiten werden umgerechnet', () => {
+test('Fahrtdaten sind metrisch, gleich welche Einheiten die App anzeigt', () => {
   const trip = details(
     parkedUpdate({
-      distance_start: valid(10, 'MILES'),
-      average_speed_start: valid(30, 'M_PER_HOUR'),
-      electricconsumptionstart: valid(4, 'KM_PER_KWH'),
-      distance_reset: valid(100, 'MILES'),
+      distance_start: valid(16.1, 'MILES', '10.0'),
+      average_speed_start: valid(48.3, 'M_PER_HOUR', '30'),
+      electricconsumptionstart: valid(25, 'KM_PER_KWH', '4.0'),
+      distance_reset: valid(160.9, 'MILES', '100.0'),
       average_speed_reset: missing(),
-      electricconsumptionreset: valid(40, 'KWH_PER_100MI'),
+      electricconsumptionreset: valid(24.9, 'KWH_PER_100MI', '40.1'),
     }),
   ).trip;
 
@@ -817,12 +827,13 @@ test('Fahrtdaten: Meilen und andere Verbrauchseinheiten werden umgerechnet', () 
     averageSpeedKmh: null,
     consumptionKwhPer100Km: 24.9,
   });
+});
 
-  // Meilen je kWh und eine Einheit ohne Umrechnung
-  const consumption = (value, unit) =>
-    details(parkedUpdate({ electricconsumptionstart: valid(value, unit) })).trip.sinceStart.consumptionKwhPer100Km;
-  assert.equal(consumption(2.5, 'M_PER_KWH'), 24.9);
-  assert.equal(consumption(90, 'MPGE'), null);
+test('Fahrtdaten: Geschwindigkeit und Verbrauch in der Anzeigeeinheit werden umgerechnet', () => {
+  const start = (extra) => details(parkedUpdate(extra)).trip.sinceStart;
+
+  assert.equal(start({ average_speed_start: valid(30.2, 'M_PER_HOUR', '30') }).averageSpeedKmh, 48.6);
+  assert.equal(start({ electricconsumptionstart: valid(2.5, 'M_PER_KWH', '2.5') }).consumptionKwhPer100Km, 24.9);
 });
 
 test('der Standort erscheint nur auf Wunsch', () => {

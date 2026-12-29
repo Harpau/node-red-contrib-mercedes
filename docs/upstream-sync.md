@@ -87,7 +87,10 @@ Nicht übernommen wird:
 5. **README mitführen,** wo sich das beschriebene Verhalten ändert. Was nur anhand von
    mbapi2020 nachgebildet und nicht an einem Fahrzeug erprobt ist, wird dort so benannt.
 6. **Im Zweifel nicht übernehmen,** sondern als offene Frage beschreiben.
-7. **Nicht anfassen:** die Versionsnummer in `package.json`, `.github/` und alles, was eine
+7. **Einheiten:** Der Wert eines Attributs (`value`) ist metrisch, die Einheit gehört nur zum
+   Anzeigetext. mbapi2020 zeigt meist den Anzeigetext, dieses Projekt rechnet mit dem Wert,
+   siehe [lib/units.js](../lib/units.js).
+8. **Nicht anfassen:** die Versionsnummer in `package.json`, `.github/` und alles, was eine
    Veröffentlichung auslöst. Keine VIN, keine Token, keine Mitschnitte ins Repository.
 
 ## Ablauf eines Abgleichs

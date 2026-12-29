@@ -240,7 +240,7 @@ wichtigsten Werte; was das Fahrzeug nicht oder nicht gültig meldet, ist `null`.
 |---|---|
 | `soc` | Ladestand in Prozent |
 | `maxSoc` | Ladegrenze in Prozent; direkt gemeldet oder aus dem gewählten Ladeprogramm |
-| `rangeKm` | elektrische Reichweite in Kilometern (Meilen werden umgerechnet) |
+| `rangeKm` | elektrische Reichweite in Kilometern |
 | `chargingActive` | `true`, während geladen wird |
 | `chargingStatus` | z. B. `CHARGING`, `END_OF_CHARGE`, `CHARGE_CABLE_UNPLUGGED` |
 | `chargingPowerKw` | Ladeleistung in kW |
@@ -254,7 +254,7 @@ wichtigsten Werte; was das Fahrzeug nicht oder nicht gültig meldet, ist `null`.
 | `chargingError` | Ladefehler, z. B. `AUTHORIZATION_FAILED` oder `REPLUG_CHARGING_CABLE`; ohne Fehler `null` |
 | `batteryConditioningActive` | `true`, während die Batterie für das Laden oder die Fahrt geheizt oder gekühlt wird |
 | `selectedChargeProgram` | z. B. `DEFAULT`, `HOME`, `WORK` |
-| `odometerKm` | Kilometerstand |
+| `odometerKm` | Kilometerstand in Kilometern |
 | `ignition` | `LOCK`, `OFF`, `ACCESSORY`, `ON` oder `START` |
 | `dataTimestamp` | Zeitpunkt des jüngsten Werts vom Fahrzeug |
 | `lastUpdate` | Zeitpunkt der letzten empfangenen Nachricht |
@@ -297,12 +297,21 @@ Weitere Werte:
 | `serviceDays`, `serviceKm` | Tage und Kilometer bis zum nächsten Service |
 | `position` | Standort mit `latitude`, `longitude` und `heading`; nur auf Wunsch, siehe unten |
 
+Alle Werte sind metrisch, gleich welche Einheiten in der Mercedes-App eingestellt sind:
+Kilometer, km/h, bar, kWh je 100 km und Grad Celsius. Bei Geschwindigkeit, Verbrauch und
+Temperatur ist das mit anderen Einheiten als den metrischen nicht an einem Fahrzeug erprobt.
+
 Der Standort ist standardmäßig nicht enthalten. Im Fahrzeug-Node schaltet ihn die Option
 „Standort des Fahrzeugs ausgeben" ein, in der Bibliothek `client.getEvState(vin, { position: true })`.
 
 Außerdem liefert das Ereignis `state` (alle Attribute, abrufbar mit `state.get('odo')`
 oder `state.value('odo')`), `changedKeys` (geänderte Attribute) und `fullUpdate`.
 `client.getEvState(vin)` gibt den aktuellen Stand jederzeit zurück.
+
+Ein Attribut hat die Form `{ value, status, timestamp, unit, displayValue }`. Die Einheit
+gehört zum Anzeigetext, nicht zum Wert: Zeigt die App Meilen an, steht ein Kilometerstand von
+8514 km als `value: 8514`, `unit: 'MILES'` und `displayValue: '5290'` da. Reifendruck kommt
+als `value` in Kilopascal.
 
 Fahrzeuge melden ihre Daten in einem von zwei Formaten: ältere über `vepUpdates`,
 neuere über `vehicle_status_updates`. Beide werden auf dieselbe Form gebracht; die
@@ -383,6 +392,7 @@ Ladeleistung und Ladeende fehlen dort.
 | [lib/proto.js](lib/proto.js) | Protobuf-Schema und Bestätigungsregeln |
 | [lib/vehicle-state.js](lib/vehicle-state.js) | Zusammenführen der Updates, einheitlicher Fahrzeugzustand |
 | [lib/vehicle-details.js](lib/vehicle-details.js) | Verriegelung, Türen, Fenster, Reifen, Warnungen und Fahrtdaten für den Fahrzeugzustand |
+| [lib/units.js](lib/units.js) | Einheiten der gemeldeten Werte: metrischer Wert und Anzeigeeinheit |
 | [lib/commands.js](lib/commands.js) | Befehle an das Fahrzeug, Prüfung gegen dessen Fähigkeiten, Auswertung der Bestätigung, Abfrage der unterstützten Befehle |
 | [lib/last-known.js](lib/last-known.js) | Zuletzt bekannter Stand von Fahrzeugliste und Fähigkeiten als Rückfall bei Störungen |
 | [lib/client.js](lib/client.js) | `MercedesClient`, der Einstiegspunkt |

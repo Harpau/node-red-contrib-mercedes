@@ -917,6 +917,25 @@ test('Temperatur: einzelne Zonen; die übrigen vorderen behalten ihren Wert', as
   assert.deepEqual(sentTemperatures(requests[1]), { frontleft: 20, frontright: 21.5, rearcenter: 19.5 });
 });
 
+test('Temperatur: zeigt die App Fahrenheit an, behalten die übrigen Zonen trotzdem ihren Wert', async (t) => {
+  const { client, requests, sendState } = await setup(t, { commandCapabilities: extendedCapabilities() });
+  await sendState(
+    idleState({
+      temperature_points: {
+        value: [
+          { temperature: { value: 23, unit: 'FAHRENHEIT', display_value: '73' } },
+          { zone: 'FRONT_RIGHT', temperature: { value: 21.5, unit: 'FAHRENHEIT', display_value: '71' } },
+        ],
+        metadata: meta,
+      },
+    }),
+  );
+
+  await client.executeCommand(VIN, 'temperature', { temperature: { frontLeft: 20 } });
+
+  assert.deepEqual(sentTemperatures(requests[0]), { frontleft: 20, frontright: 21.5 });
+});
+
 test('Temperatur: ohne bekannten Zustand bleibt eine nicht genannte Zone weg', async (t) => {
   const { client, requests } = await setup(t, { commandCapabilities: extendedCapabilities() });
 

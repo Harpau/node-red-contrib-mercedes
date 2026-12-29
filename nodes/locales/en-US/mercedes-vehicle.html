@@ -5,13 +5,13 @@
     <h3>Outputs</h3>
     <dl class="message-properties">
         <dt>payload <span class="property-type">object</span></dt>
-        <dd>The vehicle state, see below. Values the vehicle does not report are <code>null</code>.</dd>
+        <dd>The vehicle state, see below. Values the vehicle does not report are <code>null</code>. All values are metric, whichever units are set in the Mercedes app.</dd>
         <dt>topic <span class="property-type">string</span></dt>
         <dd>The VIN, unless the incoming message already has a topic.</dd>
         <dt>changed <span class="property-type">array</span></dt>
         <dd>The names of the fields that changed since the last message. Not set for messages sent on request.</dd>
         <dt class="optional">attributes <span class="property-type">object</span></dt>
-        <dd>All attributes the vehicle reports, each as <code>{value, status, timestamp, unit, displayValue}</code>. Only if enabled. The position is included only if it is enabled as well.</dd>
+        <dd>All attributes the vehicle reports, each as <code>{value, status, timestamp, unit, displayValue}</code>. The unit belongs to the display text <code>displayValue</code>; <code>value</code> is metric, e.g. in kilometres or kilopascals. Only if enabled. The position is included only if it is enabled as well.</dd>
     </dl>
     <h3>Vehicle state</h3>
     <dl class="message-properties">

@@ -515,7 +515,7 @@ test('die vorhergesagte Reichweite gilt nur, solange geladen werden kann', () =>
   assert.equal(summarize(stateFrom({ ...idleStatusUpdate(), ...prediction(412) })).rangeAtEndOfChargeKm, null);
 });
 
-test('altes Format: Zahlen werden zu Enum-Namen, Meilen zu Kilometern', () => {
+test('altes Format: Zahlen werden zu Enum-Namen, Entfernungen bleiben in Kilometern', () => {
   const state = new VehicleState(VIN);
   const changed = state.applyVep(
     vepUpdate({
@@ -523,8 +523,9 @@ test('altes Format: Zahlen werden zu Enum-Namen, Meilen zu Kilometern', () => {
       full_update: true,
       attributes: {
         soc: { int_value: 64, timestamp_in_ms: 1797350000500, ratio_unit: 'PERCENT', display_value: '64' },
-        rangeelectric: { int_value: 100, distance_unit: 'MILES' },
-        odo: { int_value: 20000, distance_unit: 'KILOMETERS' },
+        // Die App zeigt Meilen an; der Wert kommt trotzdem in Kilometern.
+        rangeelectric: { int_value: 100, distance_unit: 'MILES', display_value: '62' },
+        odo: { int_value: 8514, distance_unit: 'MILES', display_value: '5290' },
         chargingactive: { bool_value: true },
         chargingstatus: { int_value: 0 },
         chargingPower: { double_value: 7.2 },
@@ -562,7 +563,7 @@ test('altes Format: Zahlen werden zu Enum-Namen, Meilen zu Kilometern', () => {
     vin: VIN,
     soc: 64,
     maxSoc: 90,
-    rangeKm: 161,
+    rangeKm: 100,
     chargingActive: true,
     chargingStatus: 'CHARGING',
     chargingPowerKw: 7.2,
@@ -570,7 +571,7 @@ test('altes Format: Zahlen werden zu Enum-Namen, Meilen zu Kilometern', () => {
     minutesRemaining: 510,
     pluggedIn: true,
     selectedChargeProgram: 'HOME',
-    odometerKm: 20000,
+    odometerKm: 8514,
     ignition: 'ON',
     dataTimestamp: DATA_TIMESTAMP,
   });
