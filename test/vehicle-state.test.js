@@ -352,6 +352,21 @@ test('toObject liefert eine Kopie und lässt den Standort auf Wunsch weg', () =>
   );
 });
 
+test('das Ladeende stimmt auch über eine Zeitumstellung hinweg', () => {
+  const state = stateFrom(
+    idleStatusUpdate(),
+    chargingStatusUpdate({
+      endofchargetime: { value: 360, metadata: meta() },
+      endof_charge_time_weekday: { value: 'WEEKDAY_SUNDAY', metadata: meta() },
+    }),
+  );
+  const at = (time) => summarizeEv(state, { now: new Date(time), timeZone: TZ }).endOfCharge;
+
+  // Samstag 23:00 Uhr in Berlin, Ladeende Sonntag 06:00 Uhr: Beginn und Ende der Sommerzeit
+  assert.equal(at('2027-03-27T22:00:00Z'), '2027-03-28T04:00:00.000Z');
+  assert.equal(at('2027-10-30T21:00:00Z'), '2027-10-31T05:00:00.000Z');
+});
+
 test('ohne Wochentag gilt heute, bei vergangener Uhrzeit morgen', () => {
   const weekday = { endof_charge_time_weekday: { value: 'WEEKDAY_NOT_SET', metadata: meta() } };
   const today = stateFrom(

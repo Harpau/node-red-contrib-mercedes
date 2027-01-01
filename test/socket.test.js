@@ -6,7 +6,7 @@ const { MercedesSocket, STATE } = require('../lib/socket');
 const { MercedesClient } = require('../lib/client');
 const { VehicleState } = require('../lib/vehicle-state');
 const { AppProfile } = require('../lib/app-profile');
-const { AuthError } = require('../lib/errors');
+const { AuthError, RateLimitedError } = require('../lib/errors');
 const { PushMessage } = require('../lib/proto');
 const { createFetchMock, createMemoryStore, createToken, createSocketServer, waitFor } = require('./helpers');
 
@@ -322,8 +322,11 @@ test('nach stop während einer Sperre verbindet start wieder', async (t) => {
   assert.equal(socket.state, STATE.STOPPED);
   assert.equal(server.handshakes.length, 1);
 
-  // stop während der langen Pause nach der Sperre
+  // stop während der langen Pause nach der Sperre; die neue Verbindung meldet sich selbst neu an
+  finishRelogin = null;
   socket.start();
+  await waitFor(() => finishRelogin, { label: 'zweite Neuanmeldung begonnen' });
+  finishRelogin();
   await waitFor(() => socket.state === STATE.BLOCKED, { label: 'gesperrt' });
   await socket.stop();
   assert.equal(server.handshakes.length, 2);
@@ -332,6 +335,28 @@ test('nach stop während einer Sperre verbindet start wieder', async (t) => {
   socket.start();
   await waitFor(() => socket.isConnected, { label: 'verbunden nach Neustart' });
   assert.equal(server.handshakes.length, 3);
+});
+
+test('endet eine Neuanmeldung erst nach stop und start, zählt sie nicht für die neue Verbindung', async (t) => {
+  const server = await createSocketServer((request, count) => (count === 1 ? 429 : true));
+  let finishRelogin;
+  const auth = createAuthStub({ canRelogin: true, relogin: () => new Promise((resolve) => (finishRelogin = resolve)) });
+  const { socket } = createSocket(server, { auth });
+  t.after(async () => {
+    await socket.stop();
+    await server.close();
+  });
+
+  socket.start();
+  await waitFor(() => finishRelogin, { label: 'Neuanmeldung begonnen' });
+  await socket.stop();
+  socket.start();
+  await waitFor(() => socket.isConnected, { label: 'neu verbunden' });
+  finishRelogin();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  // Bei einer späteren Sperre sind noch alle Anmeldeversuche frei.
+  assert.equal(socket._reloginAttempts, 0);
+  assert.ok(socket.isConnected);
 });
 
 test('bei HTTP 401 im Handshake wird das Token als abgelaufen markiert', async (t) => {
@@ -395,6 +420,51 @@ test('ist der Server nicht erreichbar, wird mit wachsender Pause wiederholt', as
 
   assert.ok(errors.length >= 2);
   assert.ok(!socket.isConnected);
+});
+
+test('scheitert schon die Erneuerung des Tokens, wachsen die Pausen ebenfalls, und Retry-After gilt', async (t) => {
+  let error = new Error('Server gestört');
+  const auth = createAuthStub({
+    async getAccessToken() {
+      throw error;
+    },
+  });
+  const { socket } = createSocket({ url: 'ws://127.0.0.1:1' }, { auth, retryBaseMs: 10, retryMaxMs: 40 });
+  t.after(() => socket.stop());
+  const delays = [];
+  socket.on('state', (state, info) => {
+    if (state === STATE.WAITING) delays.push(info.nextAttemptAt - Date.now());
+  });
+
+  socket.start();
+  await waitFor(() => delays.length === 4, { label: 'vier Versuche' });
+  [10, 20, 40, 40].forEach((expected, index) => assert.ok(Math.abs(delays[index] - expected) <= 5, `${delays}`));
+
+  error = new RateLimitedError('gedrosselt', 3600);
+  await waitFor(() => delays.length === 5, { label: 'Drosselung' });
+  assert.ok(delays[4] > 3_500_000);
+});
+
+test('während die Verbindung wegen Leerlaufs schließt, wartet ensureConnected und verbindet sofort neu', async (t) => {
+  const server = await createSocketServer();
+  const { socket, states } = createSocket(server, { idleTimeoutMs: 40, reconnectDelayMs: 60_000, closeTimeoutMs: 100 });
+  t.after(async () => {
+    await socket.stop();
+    await server.close();
+  });
+
+  socket.start();
+  await waitFor(() => socket.isConnected, { label: 'verbunden' });
+  // Der Server liest nicht mehr und beantwortet deshalb auch das Schließen nicht.
+  server.connections[0]._socket.pause();
+  await waitFor(() => socket._closeReason === 'idle', { label: 'Schließen begonnen' });
+  assert.ok(socket.isConnected);
+
+  // Auch zwei Befehle zugleich lösen nur einen Versuch aus.
+  await Promise.all([socket.ensureConnected(1_000), socket.ensureConnected(1_000)]);
+  assert.equal(server.handshakes.length, 2);
+  assert.equal(states.filter((state) => state === STATE.CONNECTING).length, 2);
+  socket.send(Buffer.from('00', 'hex'));
 });
 
 test('stop beendet die Verbindung und alle Wiederholungen', async (t) => {

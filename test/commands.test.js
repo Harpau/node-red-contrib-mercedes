@@ -743,6 +743,48 @@ test('eine verspätete Meldung ohne Anfrage-ID gilt nicht für den nachgerückte
   assert.equal((await second).state, 'FINISHED');
 });
 
+test('eine Meldung ohne Anfrage-ID mit anderer Vorgangsnummer beendet den laufenden Befehl nicht', async (t) => {
+  const { client, requests, server } = await setup(t, {
+    respond: () => ({ states: ['ENQUEUED'], status: { process_id: 500 }, delayMs: 60 }),
+  });
+  const update = (pid, state) =>
+    server.connections[0].send(
+      encodePush({
+        apptwin_command_status_updates_by_vin: {
+          sequence_number: pid,
+          updates_by_vin: { [VIN]: { vin: VIN, updates_by_pid: { [pid]: { process_id: pid, state } } } },
+        },
+      }),
+    );
+
+  const running = client.executeCommand(VIN, 'preconditioningStart');
+  await waitFor(() => requests.length === 1, { label: 'Befehl am Server' });
+  // Etwa Befehle aus der App an dasselbe Fahrzeug, vor und nach der ersten eigenen Meldung
+  update(501, 'FINISHED');
+  await pause(100);
+  update(502, 'FINISHED');
+  await pause(20);
+  update(500, 'FAILED');
+  await rejectsWith(running, 'FAILED');
+});
+
+test('endet ein Befehl, bleibt die Verbindung für den eines anderen Fahrzeugs offen', async (t) => {
+  const { client } = await setup(t, { commands: { stateWaitMs: 150 } });
+  let released = false;
+  const release = client.socket.release.bind(client.socket);
+  client.socket.release = () => {
+    released = true;
+    release();
+  };
+
+  // Der erste wartet noch auf den Fahrzeugzustand, der zweite scheitert sofort.
+  const waiting = client.executeCommand(VIN, 'maxSoc', { value: 80 });
+  await assert.rejects(client.executeCommand('TESTVIN0000000002', 'preconditioningStart'));
+  assert.equal(released, false);
+  await rejectsWith(waiting, 'NO_STATE');
+  assert.equal(released, true);
+});
+
 test('wartet die Verbindung gerade auf den nächsten Aufbau, wird für den Befehl sofort verbunden', async (t) => {
   const { client, server, requests } = await setup(t, { socket: { idleTimeoutMs: 40, reconnectDelayMs: 60_000 } });
   await waitFor(() => client.state === 'waiting', { label: 'Leerlauf-Pause' });
@@ -1125,6 +1167,24 @@ test('Ladeprogramm wählen: die Entriegelung des Ladekabels wird nur auf Wunsch 
 
   await rejectsWith(client.executeCommand(VIN, 'chargeProgram', { program: 'HOME', autoUnlock: 'manchmal' }), 'INVALID');
   assert.equal(requests.length, 3);
+});
+
+test('Ladeprogramm wählen: die Grenze eines anderen Programms geht nicht mit', async (t) => {
+  const { client, requests, sendState } = await setup(t, {
+    commandCapabilities: capabilities({ CHARGE_PROGRAM_CONFIGURE: { isAvailable: true } }),
+  });
+  // INSTANT fehlt in der Liste; an seiner Stelle steht WORK.
+  await sendState(
+    idleState({
+      charge_programs: { value: [{ max_soc: 80 }, { charge_program: 'WORK_CHARGE_PROGRAM', max_soc: 70 }], metadata: meta },
+      selected_charge_program: { value: 'SELECTED_CHARGE_PROGRAM_INSTANT', metadata: meta },
+    }),
+  );
+
+  assert.equal(client.getEvState(VIN).maxSoc, null);
+  await client.executeCommand(VIN, 'chargeProgram', { program: 'INSTANT' });
+  // Die Befehlsnachricht führt INSTANT nicht mit Namen, nur als 1.
+  assert.deepEqual(requests[0].charge_program_configure, { charge_program: 1 });
 });
 
 test('Ladeprogramm wählen: kennt das Fahrzeug die Kabel-Einstellung nicht, wird nichts gesendet', async (t) => {

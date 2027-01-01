@@ -21,7 +21,8 @@
         "errors": {
             "no-credentials": "Keine Zugangsdaten hinterlegt. Bitte E-Mail und Passwort im Mercedes-Konto-Node eintragen.",
             "invalid-timezone": "Unbekannte Zeitzone \"__timeZone__\"; stattdessen gilt die Zeitzone des Systems.",
-            "blocked": "Mercedes lehnt die Verbindung mit HTTP 429 ab (Neuanmeldung: __relogin__)."
+            "blocked": "Mercedes lehnt die Verbindung mit HTTP 429 ab (Neuanmeldung: __relogin__).",
+            "token-unreadable": "Die gespeicherte Anmeldung ist nicht lesbar und wird durch eine neue ersetzt."
         }
     }
 }

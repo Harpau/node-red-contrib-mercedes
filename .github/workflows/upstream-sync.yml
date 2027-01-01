@@ -405,6 +405,11 @@ jobs:
               echo "Enthalten sind das neu erzeugte Schema und der weitergesetzte Stand in \`proto/source.json\`."
               echo "Konstanten und Logik aus dem Bericht unten sind noch von Hand zu übernehmen;"
               echo "Ablauf und Regeln stehen in \`docs/upstream-sync.md\`."
+              if [ "$PORTED" = success ]; then
+                echo
+                echo "**Achtung:** Claude hat keine Beschreibung geschrieben. Der Code kann trotzdem schon"
+                echo "Teile der Übertragung enthalten; maßgeblich sind die Änderungen selbst."
+              fi
             fi
             echo
             echo "- Tests: $tests"

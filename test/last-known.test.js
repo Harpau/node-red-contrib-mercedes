@@ -101,6 +101,23 @@ test('ein verworfener Wert wird neu abgerufen und bleibt bis dahin der Rückfall
   assert.equal(source.calls(), 3);
 });
 
+test('wird ein Wert während des Abrufs verworfen, gilt die Antwort nicht als frisch', async () => {
+  const known = new LastKnown();
+  let answerFirst;
+  const source = createSource(new Promise((resolve) => (answerFirst = resolve)), 'neu');
+  const ask = () => known.get('wert', source, { maxAgeMs: HOUR });
+
+  const first = ask();
+  await new Promise((resolve) => setImmediate(resolve));
+  known.invalidate('wert');
+  // Wer erst danach fragt, bekommt schon die neue Antwort, und sie bleibt die gültige.
+  assert.equal((await ask()).value, 'neu');
+  answerFirst('überholt');
+  await first;
+  assert.equal((await ask()).value, 'neu');
+  assert.equal(source.calls(), 2);
+});
+
 test('mit einer Ablage bleibt der Stand über einen Neustart erhalten', async () => {
   const store = createMemoryStore();
   const before = new LastKnown({ store });

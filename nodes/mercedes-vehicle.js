@@ -1,6 +1,6 @@
 'use strict';
 
-const { createAfterStart, withReason } = require('./common');
+const { createAfterStart, setDefaultTopic, withReason } = require('./common');
 
 // Felder des Fahrzeugzustands, deren Änderung eine neue Nachricht auslöst.
 // Zeitstempel und die verbleibenden Minuten zählen nicht dazu.
@@ -146,7 +146,7 @@ module.exports = function (RED) {
      */
     function fill(msg, ev, state) {
       msg.payload = structuredClone(ev);
-      if (msg.topic === undefined) msg.topic = ev.vin;
+      setDefaultTopic(msg, ev.vin);
       if (withAttributes) msg.attributes = state.toObject({ position: withPosition });
       return msg;
     }
@@ -187,6 +187,10 @@ module.exports = function (RED) {
     });
 
     node.on('input', (msg, send, done) => {
+      // Gehört zu einer früheren Nachricht, etwa eines vorgeschalteten Fahrzeug-Nodes. Die
+      // Attribute könnten sogar den Standort eines anderen Fahrzeugs enthalten.
+      delete msg.changed;
+      delete msg.attributes;
       const states = [...account.client.vehicles.values()].filter((state) => matches(state.vin));
       if (states.length === 0) {
         done(new Error(RED._('mercedes-vehicle.errors.no-data')));

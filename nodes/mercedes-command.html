@@ -291,7 +291,8 @@
                         .fail(function (xhr) {
                             const key = xhr.status === 404 ? 'deploy-first' : 'lookup-failed';
                             const detail = xhr.status !== 404 && xhr.responseJSON && xhr.responseJSON.error;
-                            RED.notify(node._('mercedes-command.editor.' + key) + (detail ? ' ' + detail : ''), 'error');
+                            // Als Text, denn eine Zeichenkette würde der Editor als HTML einsetzen.
+                            RED.notify($('<span>').text(node._('mercedes-command.editor.' + key) + (detail ? ' ' + detail : '')), 'error');
                         })
                         .always(function () {
                             button.removeClass('disabled');
@@ -302,6 +303,14 @@
                 // Dezimalkomma in der Temperatur annehmen
                 const temperature = $('#node-input-temperature');
                 temperature.val(String(temperature.val() || '').trim().replace(',', '.'));
+                // Felder leeren, die der gewählte Befehl nicht zeigt
+                const shown = ROWS[$('#node-input-command').val()] || [];
+                ALL_ROWS.forEach(function (row) {
+                    if (shown.indexOf(row) !== -1) return;
+                    (row === 'seats' ? Object.values(SEATS) : [row]).forEach(function (field) {
+                        $('#node-input-' + field).val('');
+                    });
+                });
             },
         });
     })();

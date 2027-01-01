@@ -15,7 +15,7 @@ const connectionNode = require('../nodes/mercedes-connection');
 const { withReason } = require('../nodes/common');
 const { MercedesClient } = require('../lib');
 const { PushMessage, ClientMessage, toPlainObject } = require('../lib/proto');
-const { createLoginServer, createToken, createSocketServer, waitFor } = require('./helpers');
+const { createLoginServer, createToken, createSocketServer, waitFor, TOKEN_RESPONSE } = require('./helpers');
 
 const VIN = 'TESTVIN0000000001';
 const OTHER_VIN = 'TESTVIN0000000002';
@@ -265,6 +265,11 @@ test('der Fahrzeug-Node sendet den Zustand, sobald sich ein Wert ändert', async
   assert.deepEqual(messages[1].changed.sort(), ['chargingActive', 'chargingPowerKw', 'soc']);
   assert.equal(messages[1].payload.rangeKm, 267);
   assert.deepEqual(statuses.at(-1), { fill: 'green', shape: 'dot', text: '79 % · 267 km · 10.8 kW' });
+
+  // Attribute eines vorgeschalteten Nodes, womöglich mit dessen Standort, gehen nicht durch.
+  vehicle.receive({ attributes: { positionLat: { value: 48.5 } } });
+  await waitFor(() => messages.length === 3, { label: 'Antwort auf Anfrage' });
+  assert.equal(messages[2].attributes, undefined);
 });
 
 test('im Modus "bei jedem Update" wird auch ohne Änderung gesendet', async (t) => {
@@ -294,7 +299,12 @@ test('auf Anfrage wird der aktuelle Zustand ausgegeben und die Nachricht bleibt 
   // Im Anfrage-Modus sendet der Node nicht von sich aus.
   assert.equal(messages.length, 0);
 
-  vehicle.receive({ payload: 'jetzt', topic: 'mein-topic', marker: 42 });
+  // Ein Inject-Node ohne eingetragenes Topic sendet ein leeres.
+  vehicle.receive({ payload: 'jetzt', topic: '' });
+  await waitFor(() => messages.length === 1, { label: 'Antwort mit VIN als Topic' });
+  assert.equal(messages.shift().topic, VIN);
+
+  vehicle.receive({ payload: 'jetzt', topic: 'mein-topic', marker: 42, changed: ['soc'] });
   await waitFor(() => messages.length === 1, { label: 'Antwort auf Anfrage' });
 
   assert.equal(messages[0].topic, 'mein-topic');
@@ -533,6 +543,20 @@ test('ein Token eines anderen Kontos wird nicht weiterverwendet', async (t) => {
   assert.equal(JSON.parse(fs.readFileSync(tokenFile('acc'), 'utf8')).user, sha256('neu@example.com'));
 });
 
+test('eine beschädigte Token-Datei führt zu einer neuen Anmeldung', async (t) => {
+  const { server, account } = await setup(t, { flow: baseFlow(), credentials: { acc: { email: 'user@example.com', password: 'geheim' } } });
+  await connected(server);
+  await account.close();
+  // Etwa nach einem Stromausfall
+  fs.writeFileSync(tokenFile('acc'), '');
+  accountNode.setUnusedDisconnectDelay(10);
+  await helper.unload();
+  await helper.load(NODES, baseFlow(), { acc: { email: 'user@example.com', password: 'geheim' } });
+
+  await waitFor(() => server.handshakes.at(-1).authorization === 'access-new', { label: 'neue Anmeldung' });
+  assert.equal(JSON.parse(fs.readFileSync(tokenFile('acc'), 'utf8')).token.refresh_token, 'refresh-new');
+});
+
 test('ohne Token und Zugangsdaten zeigt der Fahrzeug-Node, dass eine Anmeldung fehlt', async (t) => {
   const { server, vehicle, account } = await setup(t, { flow: baseFlow(), token: null });
   const statuses = [];
@@ -574,7 +598,8 @@ test('ein Fahrzeug-Node ohne Konto meldet das im Status', async (t) => {
   // Der Node bleibt funktionslos, wirft aber keinen Fehler.
   helper.getNode('veh').receive({ payload: true });
   await pause(20);
-  assert.ok(helper.getNode('veh'));
+  assert.equal(lastStatus(helper.getNode('veh')).text, 'mercedes-vehicle.status.no-account');
+  assert.equal(lastStatus(helper.getNode('cmd')).text, 'mercedes-command.status.no-account');
 });
 
 test('beim Löschen des Konto-Nodes verschwinden sein Token und der gemerkte Stand', async (t) => {
@@ -685,6 +710,18 @@ test('der Befehl kann aus msg.command kommen', async (t) => {
   assert.equal(commandRequests.length, 1);
 });
 
+test('kommt der Befehl aus msg.command, gelten Werte eines früher gewählten Befehls nicht', async (t) => {
+  const context = await setup(t, {
+    flow: commandFlow({ command: 'msg', maxSoc: '80', program: 'HOME', enabled: 'false' }),
+  });
+  await connected(context.server);
+
+  const limit = await sendCommand(context, { command: 'maxSoc', payload: { value: 60, program: 'WORK' } });
+  assert.deepEqual(limit.charge_program_configure, { charge_program: 'WORK_CHARGE_PROGRAM', max_soc: { value: 60 } });
+  const protection = await sendCommand(context, { command: 'interiorProtection', payload: true });
+  assert.equal(protection.command, 'theftalarm_select_interior');
+});
+
 test('ungültige Werte und abgelehnte Befehle enden als Fehler ohne Ausgabe', async (t) => {
   const { server, messages, command, commandRequests } = await setup(t, {
     flow: commandFlow({ program: 'DEFAULT' }),
@@ -788,8 +825,8 @@ test('Sitzheizung: Angaben aus dem Node und aus der Nachricht ergänzen sich', a
   });
 });
 
-test('Abfahrtszeit: aus dem Node oder aus der Nachricht, auch zum Abschalten', async (t) => {
-  const context = await setup(t, { flow: commandFlow({ command: 'msg' }) });
+test('Abfahrtszeit: aus der Nachricht, auch zum Abschalten und wenn im Node nur ein Leerzeichen steht', async (t) => {
+  const context = await setup(t, { flow: commandFlow({ command: 'departureTime', time: ' ' }) });
   await connected(context.server);
 
   const set = await sendCommand(context, { command: 'departureTime', payload: '06:45' });
@@ -1346,6 +1383,52 @@ test('nach abgelehnten Zugangsdaten versucht es ein Deploy erneut', async (t) =>
   assert.equal(server.handshakes.length, 1);
 });
 
+test('eine verspätete Antwort an die alte Sitzung überschreibt nicht das Token eines anderen Kontos', async (t) => {
+  const renewals = [];
+  const { account } = await setup(t, {
+    flow: baseFlow(),
+    token: createToken({ expires_at: 0 }),
+    tokenExtra: { user: sha256('alt@example.com') },
+    credentials: { acc: { email: 'alt@example.com', password: 'geheim' } },
+    loginRoutes: {
+      'POST /as/token.oauth2': (call) => {
+        if (new URLSearchParams(call.body).get('grant_type') !== 'refresh_token') return { status: 200, body: TOKEN_RESPONSE };
+        // Die erste Erneuerung scheitert, die zweite bleibt offen.
+        return new Promise((resolve) => renewals.push(resolve) === 1 && resolve({ status: 503 }));
+      },
+    },
+  });
+  await waitFor(() => renewals.length === 2, { label: 'zweite Erneuerung' });
+  assert.match(account.connection.error, /HTTP 503/);
+
+  await deploy(baseFlow(), { acc: { email: 'neu@example.com', password: 'geheim' } });
+  const saved = () => JSON.parse(fs.readFileSync(tokenFile('acc'), 'utf8')).token.refresh_token;
+  await waitFor(() => saved() === 'refresh-new', { label: 'Token des neuen Kontos' });
+  renewals[1]({ status: 200, body: { ...TOKEN_RESPONSE, refresh_token: 'refresh-alt' } });
+  await pause(50);
+  assert.equal(saved(), 'refresh-new');
+});
+
+test('ein während eines Deploys erneuertes Token desselben Kontos bleibt erhalten', async (t) => {
+  const renewals = [];
+  await setup(t, {
+    flow: baseFlow(),
+    token: createToken({ expires_at: 0 }),
+    loginRoutes: { 'POST /as/token.oauth2': () => new Promise((resolve) => renewals.push(resolve)) },
+  });
+  await waitFor(() => renewals.length === 1, { label: 'Erneuerung' });
+
+  // Eine andere Zeitzone ergibt eine neue Sitzung.
+  const [accountConfig, ...rest] = baseFlow();
+  await deploy([{ ...accountConfig, timeZone: 'Europe/London' }, ...rest]);
+  await waitFor(() => renewals.length === 2, { label: 'Erneuerung der neuen Sitzung' });
+  renewals[1]({ status: 400, body: { error: 'invalid_grant' } });
+  renewals[0]({ status: 200, body: TOKEN_RESPONSE });
+
+  const saved = () => JSON.parse(fs.readFileSync(tokenFile('acc'), 'utf8')).token.refresh_token;
+  await waitFor(() => saved() === 'refresh-new', { label: 'erneuertes Token' });
+});
+
 test('nach einem Verbindungsfehler versucht es ein Deploy sofort erneut', async (t) => {
   let available = false;
   const { server, account } = await setup(t, { flow: baseFlow(), onUpgrade: () => (available ? true : 503) });
@@ -1605,13 +1688,14 @@ test('Verbindung: eine Störung unter der eingestellten Dauer bleibt ungemeldet,
   assert.equal(messages[2].previous, 'error');
 });
 
-test('Verbindung: eine Sperre nennt auch ohne Fehlermeldung ihren Grund', async (t) => {
-  const { messages } = await setup(t, { flow: connectionFlow(), onUpgrade: () => 429 });
-  await waitFor(() => messages.length === 1, { label: 'gesperrt' });
+test('Verbindung: eine Sperre nennt ihren Grund und nicht den eines früheren Fehlers', async (t) => {
+  const { messages } = await setup(t, { flow: connectionFlow(), onUpgrade: (request, count) => (count === 1 ? 503 : 429) });
+  await waitFor(() => messages.length === 2, { label: 'gesperrt' });
 
-  assert.equal(messages[0].payload.state, 'blocked');
-  assert.equal(messages[0].payload.error, 'mercedes-connection.errors.blocked');
-  assert.equal(messages[0].previous, null);
+  assert.match(messages[0].payload.error, /HTTP 503/);
+  assert.equal(messages[1].payload.state, 'blocked');
+  assert.equal(messages[1].payload.error, 'mercedes-connection.errors.blocked');
+  assert.equal(messages[1].previous, 'error');
 });
 
 test('Verbindung: eine fehlende Anmeldung kommt sofort, auch bei langer Wartezeit', async (t) => {
