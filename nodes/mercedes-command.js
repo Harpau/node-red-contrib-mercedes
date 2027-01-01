@@ -1,12 +1,12 @@
 'use strict';
 
 const { COMMAND_NAMES } = require('../lib');
-const { withReason } = require('./common');
+const { setDefaultTopic, withReason } = require('./common');
 
 const FROM_MESSAGE = 'msg';
 const SEAT_FIELDS = { frontLeft: 'seatFrontLeft', frontRight: 'seatFrontRight', rearLeft: 'seatRearLeft', rearRight: 'seatRearRight' };
 
-const isEmpty = (value) => value === undefined || value === null || value === '';
+const isEmpty = (value) => value === undefined || value === null || (typeof value === 'string' && value.trim() === '');
 /** Eingetragener Wert des Nodes oder undefined, wenn das Feld leer ist. */
 const configured = (value) => (isEmpty(value) ? undefined : String(value).trim());
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -24,19 +24,22 @@ module.exports = function (RED) {
     const account = RED.nodes.getNode(config.account);
     const configuredVin = (config.vin || '').trim().toUpperCase();
     const configuredCommand = config.command === FROM_MESSAGE || COMMAND_NAMES.includes(config.command) ? config.command : 'maxSoc';
-    // Im Node eingetragene Werte haben Vorrang vor denen der Nachricht.
+    // Im Node eingetragene Werte haben Vorrang vor denen der Nachricht. Kommt der Befehl aus der
+    // Nachricht, zeigt der Dialog keine Werte an; was von einem früheren Befehl noch gespeichert
+    // ist, gilt dann nicht.
+    const values = configuredCommand === FROM_MESSAGE ? {} : config;
     const settings = {
-      maxSoc: isEmpty(config.maxSoc) ? undefined : Number(config.maxSoc),
-      program: configured(config.program),
-      autoUnlock: configured(config.autoUnlock),
-      temperature: configured(config.temperature),
-      zone: configured(config.zone),
-      time: configured(config.time),
-      duration: configured(config.duration),
-      enabled: configured(config.enabled),
+      maxSoc: isEmpty(values.maxSoc) ? undefined : Number(values.maxSoc),
+      program: configured(values.program),
+      autoUnlock: configured(values.autoUnlock),
+      temperature: configured(values.temperature),
+      zone: configured(values.zone),
+      time: configured(values.time),
+      duration: configured(values.duration),
+      enabled: configured(values.enabled),
       seats: Object.fromEntries(
         Object.entries(SEAT_FIELDS)
-          .map(([seat, field]) => [seat, configured(config[field])])
+          .map(([seat, field]) => [seat, configured(values[field])])
           .filter(([, value]) => value !== undefined),
       ),
     };
@@ -171,7 +174,7 @@ module.exports = function (RED) {
         // gehören dann schon seinem Nachfolger.
         if (closed) return;
         msg.payload = result;
-        if (msg.topic === undefined) msg.topic = vin;
+        setDefaultTopic(msg, vin);
         finish({
           fill: 'green',
           shape: 'dot',

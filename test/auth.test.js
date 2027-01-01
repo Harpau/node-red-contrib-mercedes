@@ -358,8 +358,94 @@ test('nach einem vorübergehenden Fehler wartet die automatische Neuanmeldung f�
   });
 
   await assert.rejects(auth.getAccessToken(), TemporaryError);
-  await assert.rejects(auth.getAccessToken(), /frühestens in 5 Min/);
+  // Die Störung bleibt als solche erkennbar; eine fehlende Anmeldung wäre eine falsche Auskunft.
+  await assert.rejects(auth.getAccessToken(), (error) => {
+    assert.ok(error instanceof TemporaryError);
+    assert.match(error.message, /HTTP 503/);
+    assert.ok(error.retryAfterSeconds > 290 && error.retryAfterSeconds <= 300);
+    return true;
+  });
   assert.equal(asked, 1);
+});
+
+test('drosselt Mercedes die Erneuerung, folgt vor Ablauf der genannten Zeit keine weitere Anfrage', async () => {
+  for (const step of ['GET /v1/config', 'POST /as/token.oauth2']) {
+    const fetchImpl = createLoginServer({ [step]: () => ({ status: 429, headers: { 'retry-after': '3600' } }) });
+    const auth = createAuth(fetchImpl, {
+      tokenStore: createMemoryStore({ deviceGuid: 'd', token: createToken({ expires_at: 0 }) }),
+    });
+
+    await assert.rejects(auth.getAccessToken(), RateLimitedError, step);
+    const calls = fetchImpl.calls.length;
+    const throttled = (error) => error instanceof RateLimitedError && error.retryAfterSeconds > 3500;
+    await assert.rejects(auth.getAccessToken(), throttled, step);
+    assert.equal(fetchImpl.calls.length, calls, step);
+  }
+});
+
+test('gleichzeitige Neuanmeldungen senden das Passwort nur einmal', async () => {
+  const fetchImpl = createLoginServer();
+  const auth = createAuth(fetchImpl, { credentials: async () => ({ email: 'user@example.com', password: 'geheim' }) });
+
+  // Etwa nach einer Sperre des WebSockets, während eine Abfrage ein Token braucht
+  const [, token] = await Promise.all([auth.relogin(), auth.getAccessToken()]);
+  assert.equal(token, 'access-new');
+  assert.equal(find(fetchImpl, 'POST', '/ciam/auth/login/pass').length, 1);
+});
+
+test('drosselt Mercedes die Anmeldung, hält auch eine Neuanmeldung nach einer Sperre die genannte Zeit ein', async () => {
+  const fetchImpl = createLoginServer({
+    'POST /ciam/auth/login/user': () => ({ status: 429, headers: { 'retry-after': '3600' } }),
+  });
+  const auth = createAuth(fetchImpl, { credentials: async () => ({ email: 'user@example.com', password: 'geheim' }) });
+
+  await assert.rejects(auth.relogin(), RateLimitedError);
+  const calls = fetchImpl.calls.length;
+  const throttled = (error) => error instanceof RateLimitedError && error.retryAfterSeconds > 3500;
+  await assert.rejects(auth.relogin(), throttled);
+  await assert.rejects(auth.getAccessToken(), throttled);
+  assert.equal(fetchImpl.calls.length, calls);
+});
+
+test('eine verspätete Antwort auf die Erneuerung berührt ein inzwischen neu angemeldetes Token nicht', async () => {
+  let answer;
+  const fetchImpl = createLoginServer({
+    'POST /as/token.oauth2': (call) =>
+      new URLSearchParams(call.body).get('grant_type') === 'refresh_token'
+        ? new Promise((resolve) => (answer = resolve))
+        : { status: 200, body: TOKEN_RESPONSE },
+  });
+  const auth = createAuth(fetchImpl, {
+    tokenStore: createMemoryStore({ deviceGuid: 'd', token: createToken({ expires_at: 0 }) }),
+  });
+
+  const renewal = auth.getAccessToken();
+  while (!answer) await new Promise((resolve) => setImmediate(resolve));
+  await auth.login('user@example.com', 'geheim');
+  answer({ status: 400, body: { error: 'invalid_grant' } });
+
+  assert.equal(await renewal, 'access-new');
+  assert.equal(auth._refreshRejected, null);
+});
+
+test('scheitert das Speichern oder Laden vorübergehend, holt der nächste Zugriff es nach', async () => {
+  const fetchImpl = createLoginServer();
+  const tokenStore = createMemoryStore({ deviceGuid: 'd', token: createToken({ expires_at: 0 }) });
+  const { load, save } = tokenStore;
+  const failOnce = (name, original) => {
+    tokenStore[name] = async () => {
+      tokenStore[name] = original;
+      throw new Error(`${name} gescheitert`);
+    };
+  };
+  failOnce('load', load);
+  failOnce('save', save);
+  const auth = createAuth(fetchImpl, { tokenStore });
+
+  await assert.rejects(auth.getAccessToken(), /load gescheitert/);
+  await assert.rejects(auth.getAccessToken(), /save gescheitert/);
+  assert.equal(await auth.getAccessToken(), 'access-new');
+  assert.equal(tokenStore.data.token.refresh_token, 'refresh-new');
 });
 
 test('ein Serverfehler bei der Erneuerung lässt das Token unangetastet', async () => {

@@ -1,6 +1,6 @@
 'use strict';
 
-const { createAfterStart, withReason } = require('./common');
+const { createAfterStart, setDefaultTopic, withReason } = require('./common');
 
 // Kürzere Störungen behebt die Verbindung meist selbst, etwa eine Sperre durch eine neue Anmeldung.
 const DEFAULT_DELAY_SECONDS = 60;
@@ -77,7 +77,7 @@ module.exports = function (RED) {
         error: reason(),
         nextAttemptAt: (!ok && connection.nextAttemptAt?.toISOString()) || null,
       };
-      if (msg.topic === undefined) msg.topic = account.name || account.id;
+      setDefaultTopic(msg, account.name || account.id);
       return msg;
     }
 

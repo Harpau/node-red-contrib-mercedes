@@ -63,7 +63,8 @@
                     .fail(function (xhr) {
                         const key = xhr.status === 404 ? 'deploy-first' : 'lookup-failed';
                         const detail = xhr.status !== 404 && xhr.responseJSON && xhr.responseJSON.error;
-                        RED.notify(node._('mercedes-vehicle.editor.' + key) + (detail ? ' ' + detail : ''), 'error');
+                        // Als Text, denn eine Zeichenkette würde der Editor als HTML einsetzen.
+                        RED.notify($('<span>').text(node._('mercedes-vehicle.editor.' + key) + (detail ? ' ' + detail : '')), 'error');
                     })
                     .always(function () {
                         button.removeClass('disabled');

@@ -21,7 +21,8 @@
         "errors": {
             "no-credentials": "No credentials configured. Enter e-mail and password in the Mercedes account node.",
             "invalid-timezone": "Unknown time zone \"__timeZone__\"; using the system time zone instead.",
-            "blocked": "Mercedes rejects the connection with HTTP 429 (re-login: __relogin__)."
+            "blocked": "Mercedes rejects the connection with HTTP 429 (re-login: __relogin__).",
+            "token-unreadable": "The stored sign-in is unreadable and will be replaced by a new one."
         }
     }
 }

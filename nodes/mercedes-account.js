@@ -40,6 +40,8 @@ function isValidTimeZone(timeZone) {
 module.exports = function (RED) {
   /** Verbindungen geschlossener Konto-Nodes, die auf ihren Nachfolger warten; Schlüssel ist die Node-ID. */
   const parked = new Map();
+  /** Mercedes-Konto (Region und Benutzer) je Konto-Node, dem dessen Dateien gerade gehören. */
+  const current = new Map();
 
   /**
    * Verbindung zu einem Konto mit allem, was zu ihr gehört. Sie ist vom Konto-Node getrennt,
@@ -55,9 +57,22 @@ module.exports = function (RED) {
     const directory = path.join(RED.settings.userDir || process.cwd(), 'mercedes');
     const fileName = fileNameFor(id);
     const file = new FileTokenStore(path.join(directory, `${fileName}.json`));
+    // Ist der Konto-Node gelöscht oder auf ein anderes Konto umgestellt, darf eine noch laufende
+    // Abfrage nichts mehr ablegen. Bei demselben Konto schon: Ein eben erneuertes Token ginge
+    // sonst verloren, und das alte gilt dann nicht mehr.
+    const owner = `${region}:${userHash}`;
+    const isCurrent = () => current.get(id) === owner;
     const tokenStore = {
       async load() {
-        const stored = await file.load();
+        let stored;
+        try {
+          stored = await file.load();
+        } catch (error) {
+          if (error.code !== 'CORRUPT') throw error;
+          // Etwa nach einem Stromausfall: neu anmelden, statt dauerhaft daran zu scheitern.
+          session.node.warn(RED._('mercedes-account.errors.token-unreadable'));
+          return null;
+        }
         if (!stored) return null;
         // Ein Token gehört zu einem Konto und einer Region. Wurde eines davon
         // geändert, bleibt nur die Geräte-ID erhalten.
@@ -65,7 +80,9 @@ module.exports = function (RED) {
         if (otherUser || stored.region !== region) return { deviceGuid: stored.deviceGuid };
         return stored;
       },
-      save: (data) => file.save({ ...data, user: userHash }),
+      save: async (data) => {
+        if (isCurrent()) await file.save({ ...data, user: userHash });
+      },
     };
 
     const session = {
@@ -97,7 +114,9 @@ module.exports = function (RED) {
           const stored = await knownFile.load();
           return stored && stored.user === userHash && stored.region === region ? stored : null;
         },
-        save: (data) => knownFile.save({ ...data, user: userHash, region }),
+        save: async (data) => {
+          if (isCurrent()) await knownFile.save({ ...data, user: userHash, region });
+        },
       },
       logger,
     });
@@ -150,6 +169,8 @@ module.exports = function (RED) {
       notify('connection', session.connection);
     });
     client.on('blocked', ({ relogin }) => {
+      // Ein früherer Fehler erklärt die Sperre nicht, nur eine gescheiterte Neuanmeldung.
+      if (relogin !== 'failed') session.connection = { ...session.connection, error: null };
       session.node.warn(RED._('mercedes-account.errors.blocked', { relogin }));
     });
     client.on('vehicle', (event) => notify('vehicle', event));
@@ -158,7 +179,11 @@ module.exports = function (RED) {
     session.lastKnown = lastKnown;
     session.disconnect = () => client.disconnect().catch((error) => session.node.warn(error.message));
     // Wird der Konto-Node gelöscht, verschwinden auch sein Token und der gemerkte Stand.
-    session.clearFiles = () => Promise.all([file.clear(), knownFile.clear()]);
+    session.clearFiles = () => {
+      current.delete(id);
+      return Promise.all([file.clear(), knownFile.clear()]);
+    };
+    current.set(id, owner);
     return session;
   }
 

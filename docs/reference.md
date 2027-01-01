@@ -114,7 +114,8 @@ vehicle in the account node, e.g. `Europe/Berlin`.
 
 The **mercedes command** node sends one command per incoming message. The command is selected
 in the node or, with the choice "from msg.command", taken from the message. The same goes for
-the value: whatever is entered in the node takes precedence over `msg.payload`.
+the value: whatever is entered in the node takes precedence over `msg.payload`. With "from
+msg.command" the dialog has no fields for values, so the value always comes from the message.
 
 | `msg.command` | Meaning | `msg.payload` | Notes |
 |---|---|---|---|
@@ -145,7 +146,8 @@ executed.
 
 Only one command runs per vehicle at a time. Further commands wait and follow in the order in
 which they arrived, including those from other command nodes of the same account, and even if an
-earlier one fails. To send a command only after another one has succeeded, connect its node to
+earlier one fails. A node without a VIN may have to ask for the list of vehicles first; until
+then, a command from a node with a VIN can overtake it. To send a command only after another one has succeeded, connect its node to
 the output of the first. Up to ten commands wait per vehicle, each for up to five minutes; beyond
 that the node reports an error and does not send the command. A deploy that replaces the command
 node discards its commands that have not been sent yet and lists them in the log.

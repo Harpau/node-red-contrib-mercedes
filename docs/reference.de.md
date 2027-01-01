@@ -116,7 +116,8 @@ Zeitzone des Fahrzeugs in den Konto-Node, zum Beispiel `Europe/Berlin`.
 
 Der Node **mercedes befehl** sendet bei jeder eingehenden Nachricht einen Befehl. Welcher das
 ist, steht im Node oder kommt mit der Auswahl „aus msg.command" aus der Nachricht. Dasselbe
-gilt für den Wert: Was im Node eingetragen ist, hat Vorrang vor `msg.payload`.
+gilt für den Wert: Was im Node eingetragen ist, hat Vorrang vor `msg.payload`. Bei „aus
+msg.command" hat der Dialog keine Felder für Werte; der Wert kommt dann immer aus der Nachricht.
 
 | `msg.command` | Bedeutung | `msg.payload` | Hinweis |
 |---|---|---|---|
@@ -148,7 +149,8 @@ werden.
 
 Je Fahrzeug läuft immer nur ein Befehl. Weitere warten und folgen in der Reihenfolge, in der
 sie eingetroffen sind, auch aus anderen Befehls-Nodes desselben Kontos und auch dann, wenn
-ein früherer scheitert. Soll ein Befehl nur nach dem Erfolg eines anderen gesendet werden,
+ein früherer scheitert. Ein Node ohne VIN muss unter Umständen erst die Fahrzeugliste abfragen;
+so lange kann ihn ein Befehl aus einem Node mit VIN überholen. Soll ein Befehl nur nach dem Erfolg eines anderen gesendet werden,
 hängt man seinen Node an den Ausgang des ersten. Höchstens zehn Befehle warten je Fahrzeug,
 jeder bis zu fünf Minuten; darüber hinaus meldet der Node einen Fehler und sendet den Befehl
 nicht. Ein Deploy, der den Befehls-Node ersetzt, verwirft seine noch nicht gesendeten

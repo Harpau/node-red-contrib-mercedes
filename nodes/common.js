@@ -10,6 +10,11 @@ function withReason(text, reason) {
   return `${text}: ${line.length > MAX_REASON_LENGTH ? `${line.slice(0, MAX_REASON_LENGTH - 1).trimEnd()}…` : line}`;
 }
 
+/** Setzt das Topic, sofern die Nachricht kein eigenes hat. Ein Inject-Node sendet ohne Eintrag ein leeres. */
+function setDefaultTopic(msg, topic) {
+  if (msg.topic === undefined || msg.topic === '') msg.topic = topic;
+}
+
 /**
  * Liefert eine Funktion, die einen Rückruf ausführt, sobald alle Nodes gestartet sind; was ein
  * Node vorher sendet, kann verloren gehen. Alle Rückrufe teilen sich einen Listener. Die
@@ -33,4 +38,4 @@ function createAfterStart(RED) {
   };
 }
 
-module.exports = { createAfterStart, withReason };
+module.exports = { createAfterStart, setDefaultTopic, withReason };

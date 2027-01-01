@@ -18,6 +18,8 @@ const RECORDED_TYPES = new Set([
 ]);
 
 const POSITION_KEY = /^position_?(lat|long|heading)$/i;
+// Nennt Ladeort und Ladestation; das Attribut entfällt ganz, weil sein Inhalt je Format anders heißt.
+const CHARGING_PLACE_KEY = /^smart_?charging_?information$/i;
 const VALUE_KEYS = ['value', 'display_value', 'double_value', 'int_value', 'string_value'];
 const VIN_LIKE = /^[A-HJ-NPR-Z0-9]{17}$/;
 
@@ -52,6 +54,7 @@ class Redactor {
     if (typeof value === 'string') return this._string(value);
     if (Array.isArray(value)) return value.map((item) => this._value(item));
     if (value === null || typeof value !== 'object') return value;
+    if (key && CHARGING_PLACE_KEY.test(key)) return { redacted: true };
 
     const result = {};
     for (const [name, child] of Object.entries(value)) {

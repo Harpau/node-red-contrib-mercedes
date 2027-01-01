@@ -33,12 +33,14 @@ test('entfernt Standortwerte in beiden Formaten', () => {
         position_lat: { value: 48.7758, metadata: { timestamp: { seconds: 1 } } },
         position_long: { value: 9.1829 },
         position_heading: { value: 180.5 },
+        smart_charging_information: { value: { location_name: 'Zuhause' } },
       },
     },
   }).data.vehicle_status_updates.TESTVIN0000000001;
   assert.deepEqual(status.position_lat, { metadata: { timestamp: { seconds: 1 } }, redacted: true });
   assert.deepEqual(status.position_long, { redacted: true });
   assert.deepEqual(status.position_heading, { redacted: true });
+  assert.deepEqual(status.smart_charging_information, { redacted: true });
 
   const vep = redactor.message('vepUpdates', {
     updates: { [VIN]: { attributes: { positionLat: { double_value: 48.7758, display_value: '48.7758' } } } },
